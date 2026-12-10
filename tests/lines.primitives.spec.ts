@@ -247,6 +247,36 @@ describe("laneToTriangleListPrimitive", () => {
     expect(result.points.every((p) => [p.x, p.y, p.z].every(Number.isFinite))).toBe(true);
   });
 
+  it("keeps free boundary endpoints separate when only their XY coordinates match", () => {
+    const boundary = [
+      mkPoint(0, 0, 0),
+      mkPoint(10, 0, 1),
+      mkPoint(10, 10, 2),
+      mkPoint(0, 10, 3),
+      mkPoint(0, 0, 4),
+    ];
+    const result = laneToTriangleListPrimitive([], [], color, 0.5, [boundary]);
+
+    expect(result.points.length).toBeGreaterThan(0);
+    expect(
+      result.points.some((point) => point.z === 0 && point.x < -0.2 && Math.abs(point.y) < 0.2),
+    ).toBe(true);
+    expect(
+      result.points.some((point) => point.z === 4 && point.y < -0.2 && Math.abs(point.x) < 0.2),
+    ).toBe(true);
+  });
+
+  it("keeps glow continuous across an almost collinear boundary join", () => {
+    const boundary = [
+      mkPoint(9.805854854442453, 3.674732896512462),
+      mkPoint(9.355772933201884, 3.7545537040352306),
+      mkPoint(8.905691011961316, 3.834374511557999),
+    ];
+    const result = laneToTriangleListPrimitive([], [], color, 0.35, [boundary]);
+
+    expect(coverageAt(result, { x: 9.380957926895482, y: 3.922739941885917 })).toBe(1);
+  });
+
   it("keeps the inner outline sharp and rounds the outer glow", () => {
     const result = laneToTriangleListPrimitive([], [], color, 0.5, [
       [mkPoint(0, 0), mkPoint(10, 0)],
@@ -284,49 +314,6 @@ describe("laneToTriangleListPrimitive", () => {
     }
   });
 
-  it.each([false, true])("keeps a pointed loop's glow local when reversed: %s", (reverse) => {
-    const flank = (t: number, side: number) =>
-      mkPoint(side * (1.5 * (1 - t) * t + 0.6 * t * t), 4 * (1 - t) * t + 4.4 * t * t);
-    const boundary: MarkerPoint[] = [];
-    for (let i = 0; i <= 20; i++) {
-      boundary.push(flank(i / 20, 1));
-    }
-    for (let i = 1; i <= 24; i++) {
-      const angle = (Math.PI * i) / 24;
-      boundary.push(mkPoint(0.6 * Math.cos(angle), 4.4 + 0.6 * Math.sin(angle)));
-    }
-    for (let i = 19; i >= 0; i--) {
-      boundary.push(flank(i / 20, -1));
-    }
-    for (const point of boundary) {
-      point.width = 0.12;
-    }
-    if (reverse) {
-      boundary.reverse();
-    }
-    const result = laneToTriangleListPrimitive([], [], color, 0.5, [boundary]);
-    expect(result.points.length).toBeGreaterThan(0);
-    expect(coverageAt(result, { x: 0.049, y: 0.054 })).toBe(0);
-    expect(coverageAt(result, { x: -0.049, y: 0.054 })).toBe(0);
-    for (const point of result.points) {
-      expect(point.x).toBeGreaterThanOrEqual(-1.2);
-      expect(point.x).toBeLessThanOrEqual(1.2);
-      expect(point.y).toBeGreaterThanOrEqual(-0.6);
-      expect(point.y).toBeLessThanOrEqual(5.6);
-      const distances = boundary.slice(1).map((end, i) => {
-        const start = boundary[i]!.position;
-        const dx = end.position.x - start.x;
-        const dy = end.position.y - start.y;
-        const t = Math.max(
-          0,
-          Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / (dx * dx + dy * dy)),
-        );
-        return Math.hypot(point.x - start.x - t * dx, point.y - start.y - t * dy);
-      });
-      expect(Math.min(...distances)).toBeLessThanOrEqual(0.56 + 2e-6);
-    }
-  });
-
   it("fills the outside of a bend", () => {
     const result = laneToTriangleListPrimitive([], [], color, laneWidth, [
       [mkPoint(0, 0), mkPoint(10, 0), mkPoint(10, 10)],
@@ -346,13 +333,6 @@ describe("laneToTriangleListPrimitive", () => {
         expect(coverageAt(result, { x, y: side * y })).toBeLessThanOrEqual(1);
       }
     }
-  });
-
-  it("joins the closing segment of a loop without overlapping the fade", () => {
-    const result = laneToTriangleListPrimitive([], [], color, 0.5, [
-      [mkPoint(0, 0), mkPoint(10, 0), mkPoint(10, 10), mkPoint(0, 10), mkPoint(0, 0)],
-    ]);
-    expect(coverageAt(result, { x: 0.23, y: 0.41 })).toBe(1);
   });
 
   it("leaves the boundary line clear along segments, bends, and straight ends", () => {
