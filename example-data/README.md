@@ -8,6 +8,35 @@ Another option to create traces is the OpenPASS [gt-gen-simlator](https://gitlab
 
 ## Example traces
 
+### Intersection elevation combinations
+
+**File Name:** [intersection-elevation-combinations.mcap](intersection-elevation-combinations.mcap)
+
+This trace contains six intersections derived from `intersection.mcap`, together in one scene on `/osi3/sensor_view`.
+Each intersection has 15 m approach lanes.
+The intersection outlines in XY and lane widths match the source, while the approach lanes are shorter.
+
+Enable **Show Physical Lanes** to compare the lane boundaries and free-boundary glow.
+The intersection centers and elevation profiles are listed below.
+Coordinates are in meters, and each profile uses coordinates local to its intersection center.
+
+| Layout | Center (X, Y) | Elevation profile |
+| --- | --- | --- |
+| Flat reference | (0, 0) | Z = 0 |
+| X slope | (90, 0) | Z = 0.15X |
+| Y slope | (180, 0) | Z = 0.12Y |
+| Combined X and Y slope | (0, 90) | Z = 0.12X + 0.08Y |
+| Crest along X | (90, 90) | Z = 4(1 − (X/35)²) |
+| Saddle | (180, 90) | Z = 0.004(X² − Y²) |
+
+All six layouts are present throughout the 101 messages.
+The trace contains physical lanes and the original host vehicle at the flat intersection.
+It omits logical lanes, reference lines, and georeferencing from the source trace.
+
+These are synthetic elevation examples.
+Sideways rendering offsets remain horizontal, so the glow does not reconstruct road banking or crossfall.
+The MCAP metadata also records the layouts and their intersection lane IDs.
+
 ### Moving Host with Stop Line
 
 **File Name:** MovingHostWithStopLine.mcap
