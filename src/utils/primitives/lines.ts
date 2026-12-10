@@ -419,57 +419,6 @@ function createOffsetLine(
   return offsetBoundaryLine;
 }
 
-function trimReversedContourLoops(contour: Point3[]): Point3[] {
-  const signedArea = (polygon: Point3[]) =>
-    polygon.reduce((sum, point, i) => {
-      const next = polygon[(i + 1) % polygon.length]!;
-      return sum + point.x * next.y - point.y * next.x;
-    }, 0);
-  let points = contour;
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (let i = 0; i < points.length && !changed; i++) {
-      const a = points[i]!;
-      const b = points[(i + 1) % points.length]!;
-      for (let j = i + 2; j < points.length; j++) {
-        if (i === 0 && j === points.length - 1) {
-          continue;
-        }
-        const c = points[j]!;
-        const d = points[(j + 1) % points.length]!;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const ex = d.x - c.x;
-        const ey = d.y - c.y;
-        const denominator = dx * ey - dy * ex;
-        if (Math.abs(denominator) < 1e-12) {
-          continue;
-        }
-        const t = ((c.x - a.x) * ey - (c.y - a.y) * ex) / denominator;
-        const u = ((c.x - a.x) * dy - (c.y - a.y) * dx) / denominator;
-        if (t <= 0 || t >= 1 || u <= 0 || u >= 1) {
-          continue;
-        }
-        const intersection = { x: a.x + t * dx, y: a.y + t * dy, z: a.z + t * (b.z - a.z) };
-        const firstLoop = [intersection, ...points.slice(i + 1, j + 1)];
-        const secondLoop = [intersection, ...points.slice(j + 1), ...points.slice(0, i + 1)];
-        const orientation = signedArea(points);
-        if (signedArea(firstLoop) * orientation < 0) {
-          points = secondLoop;
-        } else if (signedArea(secondLoop) * orientation < 0) {
-          points = firstLoop;
-        } else {
-          continue;
-        }
-        changed = true;
-        break;
-      }
-    }
-  }
-  return points;
-}
-
 function appendFreeBoundaryGlow(
   boundary: MarkerPoint[],
   color: Color,
@@ -486,7 +435,10 @@ function appendFreeBoundaryGlow(
   }
   const first = points[0]!;
   const last = points[points.length - 1]!;
-  const closed = first.position.x === last.position.x && first.position.y === last.position.y;
+  const closed =
+    first.position.x === last.position.x &&
+    first.position.y === last.position.y &&
+    first.position.z === last.position.z;
   const normals = points.slice(1).map((point, i) => {
     const previous = points[i]!.position;
     const dx = point.position.x - previous.x;
@@ -506,7 +458,7 @@ function appendFreeBoundaryGlow(
     });
   const right = side(1);
   const left = side(-1).reverse();
-  const contours = (closed ? [right, left] : [[...right, ...left]]).map(trimReversedContourLoops);
+  const contours = closed ? [right, left] : [[...right, ...left]];
   const transparent = { ...color, a: 0 };
   type GlowVertex = { position: Point3; fade: number };
   const clipAtJoin = (
@@ -514,6 +466,9 @@ function appendFreeBoundaryGlow(
     corner: Point3,
     normal: Pick<Point3, "x" | "y">,
   ): GlowVertex[] => {
+    if (Math.hypot(normal.x, normal.y) < 1e-12) {
+      return polygon;
+    }
     const clipped: GlowVertex[] = [];
     const distance = ({ position }: GlowVertex) =>
       (position.x - corner.x) * normal.x + (position.y - corner.y) * normal.y;
