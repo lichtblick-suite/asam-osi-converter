@@ -184,7 +184,21 @@ function buildSceneEntities(
       const rightLaneBoundaries = lane.classification.right_lane_boundary_id
         .map((id) => boundaryById.get(id.value))
         .filter((b): b is NonNullable<typeof b> => b != undefined);
-      return buildLaneEntity(lane, OSI_GLOBAL_FRAME, time, leftLaneBoundaries, rightLaneBoundaries);
+      const freeLaneBoundaries = (
+        Array.isArray(lane.classification.free_lane_boundary_id)
+          ? lane.classification.free_lane_boundary_id
+          : []
+      )
+        .map((id) => boundaryById.get(id.value))
+        .filter((b): b is NonNullable<typeof b> => b != undefined);
+      return buildLaneEntity(
+        lane,
+        OSI_GLOBAL_FRAME,
+        time,
+        leftLaneBoundaries,
+        rightLaneBoundaries,
+        freeLaneBoundaries,
+      );
     });
   }
 

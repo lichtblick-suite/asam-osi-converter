@@ -69,18 +69,29 @@ Only road markings with `traffic_main_sign_type == STOP` are currently rendered.
 **OSI type:** `Lane`, `LaneBoundary`
 **Primitives:** TriangleListPrimitive
 
-Renders lane surfaces and lane boundaries as triangle meshes. Lane boundaries are extruded from point lists with width and optional dashing. Lanes are filled surfaces connecting their left and right boundaries.
+Renders lane shading and lane boundaries as triangle meshes.
+Lane boundaries are extruded from point lists with width and optional dashing.
+Lane shading follows each referenced boundary independently, with a transparency gradient toward the lane interior for left and right boundaries.
+
+The converter also resolves `free_lane_boundary_id` references for every lane type.
+Free boundaries receive a glow on both sides, with a fade width of `0.35 m`.
+If any free boundaries resolve, the lane shading uses alpha `0.35`.
+Separate free boundaries retain independent endpoints.
 
 Lane colors vary by type:
 
 | Type | Color |
 |------|-------|
 | DRIVING | Cyan |
-| INTERSECTION | Red |
+| INTERSECTION | Violet |
 | NONDRIVING | Coral |
-| UNKNOWN / OTHER | Gray |
+| UNKNOWN | Gray |
+| OTHER | Cyan |
 
 The host vehicle's lane is highlighted in orange when identifiable.
+
+Boundary elevations are preserved.
+Sideways offsets remain in the XY plane, so the meshes follow slopes without reconstructing road banking or crossfall.
 
 See [Lanes Reference](../reference/lanes.md) for detailed color tables.
 

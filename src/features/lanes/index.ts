@@ -16,6 +16,8 @@ import {
   LANE_CENTERLINE_ARROWS,
   LANE_CENTERLINE_SHOW,
   LANE_VISUALIZATION_WIDTH,
+  FREE_LANE_VISUALIZATION_WIDTH,
+  FREE_LANE_VISUALIZATION_OPACITY,
   LANE_TYPE,
   LANE_COLOR_HIGHLIGHT,
   LANE_BOUNDARY_COLOR,
@@ -77,6 +79,7 @@ export function buildLaneEntity(
   time: Time,
   osiLeftLaneBoundaries: DeepRequired<LaneBoundary>[],
   osiRightLaneBoundaries: DeepRequired<LaneBoundary>[],
+  osiFreeLaneBoundaries: DeepRequired<LaneBoundary>[] = [],
 ): PartialSceneEntity {
   const leftLaneBoundaries: MarkerPoint[][] = [];
   for (const lb of osiLeftLaneBoundaries) {
@@ -103,6 +106,15 @@ export function buildLaneEntity(
     rightLaneBoundaries.push(laneBoundaryPoints);
   }
 
+  const freeLaneBoundaries: MarkerPoint[][] = osiFreeLaneBoundaries.map((lb) =>
+    lb.boundary_line.map((point) => ({
+      position: { x: point.position.x, y: point.position.y, z: point.position.z },
+      width: point.width === 0 ? LANE_BOUNDARY_MIN_RENDERING_WIDTH : point.width,
+      height: point.height,
+      dash: point.dash,
+    })),
+  );
+
   let centerlineTrianglePrimitive: TriangleListPrimitive | undefined;
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
   if (LANE_CENTERLINE_SHOW) {
@@ -128,6 +140,9 @@ export function buildLaneEntity(
   if (osiLane.classification.is_host_vehicle_lane) {
     color = LANE_COLOR_HIGHLIGHT;
   }
+  if (freeLaneBoundaries.length > 0) {
+    color = { ...color, a: FREE_LANE_VISUALIZATION_OPACITY };
+  }
 
   return {
     timestamp: time,
@@ -141,6 +156,8 @@ export function buildLaneEntity(
         rightLaneBoundaries,
         color,
         LANE_VISUALIZATION_WIDTH,
+        freeLaneBoundaries,
+        FREE_LANE_VISUALIZATION_WIDTH,
       ),
       centerlineTrianglePrimitive,
     ],
