@@ -247,6 +247,37 @@ describe("laneToTriangleListPrimitive", () => {
     expect(result.points.every((p) => [p.x, p.y, p.z].every(Number.isFinite))).toBe(true);
   });
 
+  it.each([false, true])(
+    "keeps the band clear at every closed square corner, reversed %s",
+    (reverse) => {
+      const corners = [mkPoint(0, 0), mkPoint(10, 0), mkPoint(10, 10), mkPoint(0, 10)];
+      if (reverse) {
+        corners.reverse();
+      }
+      for (let start = 0; start < corners.length; start++) {
+        const distinct = [...corners.slice(start), ...corners.slice(0, start)];
+        const boundary = [...distinct, distinct[0]!];
+        const result = laneToTriangleListPrimitive([], [], color, 0.5, [boundary]);
+        const marker = pointListToTriangleListPrimitive(boundary, color, {
+          dashed: false,
+          arrows: false,
+          invertArrows: false,
+        });
+
+        const closingCorner = distinct[0]!.position;
+        for (let x = -0.4; x < 0.4; x += 0.053) {
+          for (let y = -0.4; y < 0.4; y += 0.047) {
+            const sample = { x: closingCorner.x + x, y: closingCorner.y + y };
+            const glowCoverage = coverageAt(result, sample);
+            expect(glowCoverage).toBeLessThanOrEqual(coverageAt(marker, sample) > 0 ? 0 : 1);
+          }
+        }
+        expect(coverageAt(result, { x: 0.23, y: 0.27 })).toBe(1);
+        expect(coverageAt(result, { x: -0.23, y: -0.27 })).toBe(1);
+      }
+    },
+  );
+
   it("keeps free boundary endpoints separate when only their XY coordinates match", () => {
     const boundary = [
       mkPoint(0, 0, 0),
@@ -313,6 +344,49 @@ describe("laneToTriangleListPrimitive", () => {
       expect(Math.min(...inner.map((p) => distance(p, point)))).toBeLessThan(1e-6);
     }
   });
+
+  it.each([false, true])(
+    "matches the lane_boundary_2001 teardrop outline, reversed %s",
+    (reverse) => {
+      const side = Array.from({ length: 21 }, (_, i) => {
+        const t = i / 20;
+        return { x: 1.5 * t - 0.9 * t * t, y: 14 + 4 * t + 0.4 * t * t };
+      });
+      const positions = [
+        ...side,
+        ...Array.from({ length: 24 }, (_, i) => {
+          const angle = (Math.PI * (i + 1)) / 24;
+          return { x: 0.6 * Math.cos(angle), y: 18.4 + 0.6 * Math.sin(angle) };
+        }),
+        ...side
+          .slice(0, -1)
+          .reverse()
+          .map(({ x, y }) => ({ x: -x, y })),
+      ];
+      const boundary = positions.map(({ x, y }) => ({ ...mkPoint(x, y), width: 0.12 }));
+      if (reverse) {
+        boundary.reverse();
+      }
+      const marker = pointListToTriangleListPrimitive(boundary, color, {
+        dashed: false,
+        arrows: false,
+        invertArrows: false,
+      });
+      const glow = laneToTriangleListPrimitive([], [], color, 0.5, [boundary]);
+      const outline = glow.points.filter((_, i) => glow.colors[i]?.a === color.a);
+      expect(Math.min(...marker.points.map((p) => p.y))).toBeCloseTo(13.979579952947702, 9);
+      expect(Math.min(...outline.map((p) => p.y))).toBeCloseTo(
+        Math.min(...marker.points.map((p) => p.y)),
+        9,
+      );
+      for (let x = -0.18; x < 0.18; x += 0.013) {
+        for (let y = 13.9; y < 14.15; y += 0.017) {
+          const sample = { x, y };
+          expect(coverageAt(glow, sample)).toBe(coverageAt(marker, sample) > 0 ? 0 : 1);
+        }
+      }
+    },
+  );
 
   it("fills the outside of a bend", () => {
     const result = laneToTriangleListPrimitive([], [], color, laneWidth, [
