@@ -419,11 +419,247 @@ function createOffsetLine(
   return offsetBoundaryLine;
 }
 
+function appendFreeBoundaryGlow(
+  boundary: MarkerPoint[],
+  color: Color,
+  fadeWidth: number,
+  vertices: Point3[],
+  colors: Color[],
+): void {
+  const points = boundary.filter((point, i) => {
+    const previous = boundary[i - 1];
+    return point.position.x !== previous?.position.x || point.position.y !== previous.position.y;
+  });
+  if (points.length < 2) {
+    return;
+  }
+  const first = points[0]!;
+  const last = points[points.length - 1]!;
+  const closed =
+    first.position.x === last.position.x &&
+    first.position.y === last.position.y &&
+    first.position.z === last.position.z;
+  const normals = points.slice(1).map((point, i) => {
+    const previous = points[i]!.position;
+    const dx = point.position.x - previous.x;
+    const dy = point.position.y - previous.y;
+    const dz = point.position.z - previous.z;
+    const distance = Math.hypot(dx, dy, dz);
+    return { x: dy / distance, y: -dx / distance };
+  });
+  const side = (sign: number): Point3[] =>
+    points.map((point, i) => {
+      const normal = normals[i === 0 ? 0 : i - 1]!;
+      return {
+        x: point.position.x + (sign * normal.x * point.width) / 2,
+        y: point.position.y + (sign * normal.y * point.width) / 2,
+        z: point.position.z,
+      };
+    });
+  const closeContour = (contour: Point3[]): { points: Point3[]; capCenter: Point3 | undefined } => {
+    const start = contour[0]!;
+    const end = contour[contour.length - 1]!;
+    if (start.x === end.x && start.y === end.y) {
+      return { points: contour.slice(0, -1), capCenter: undefined };
+    }
+    const next = contour[1]!;
+    const previous = contour[contour.length - 2]!;
+    const dx = next.x - start.x;
+    const dy = next.y - start.y;
+    const closingDx = end.x - previous.x;
+    const closingDy = end.y - previous.y;
+    const cross = dx * closingDy - dy * closingDx;
+    if (Math.abs(cross) > 1e-12) {
+      const offsetX = previous.x - start.x;
+      const offsetY = previous.y - start.y;
+      const t = (offsetX * closingDy - offsetY * closingDx) / cross;
+      const u = (offsetX * dy - offsetY * dx) / cross;
+      if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+        return {
+          points: [
+            { x: start.x + t * dx, y: start.y + t * dy, z: start.z + t * (next.z - start.z) },
+            ...contour.slice(1, -1),
+          ],
+          capCenter: undefined,
+        };
+      }
+    }
+    return { points: [...contour, first.position], capCenter: first.position };
+  };
+  const right = side(1);
+  const left = side(-1);
+  const contours = closed
+    ? [closeContour(right), closeContour(left)]
+    : [{ points: [...right, ...left.reverse()], capCenter: undefined }];
+  if (closed) {
+    contours[1]!.points.reverse();
+  }
+  const transparent = { ...color, a: 0 };
+  type GlowVertex = { position: Point3; fade: number };
+  const clipAtJoin = (
+    polygon: GlowVertex[],
+    corner: Point3,
+    normal: Pick<Point3, "x" | "y">,
+  ): GlowVertex[] => {
+    if (Math.hypot(normal.x, normal.y) < 1e-12) {
+      return polygon;
+    }
+    const clipped: GlowVertex[] = [];
+    const distance = ({ position }: GlowVertex) =>
+      (position.x - corner.x) * normal.x + (position.y - corner.y) * normal.y;
+    let previous = polygon[polygon.length - 1];
+    if (previous == undefined) {
+      return clipped;
+    }
+    let previousDistance = distance(previous);
+    for (const current of polygon) {
+      const currentDistance = distance(current);
+      if (previousDistance >= 0 !== currentDistance >= 0) {
+        const t = previousDistance / (previousDistance - currentDistance);
+        clipped.push({
+          position: {
+            x: previous.position.x + t * (current.position.x - previous.position.x),
+            y: previous.position.y + t * (current.position.y - previous.position.y),
+            z: previous.position.z + t * (current.position.z - previous.position.z),
+          },
+          fade: previous.fade + t * (current.fade - previous.fade),
+        });
+      }
+      if (currentDistance >= 0) {
+        clipped.push(current);
+      }
+      previous = current;
+      previousDistance = currentDistance;
+    }
+    return clipped;
+  };
+  for (const { points: rawContour, capCenter } of contours) {
+    const contour = rawContour.filter((point, i) => {
+      const previous = rawContour[i - 1];
+      return point.x !== previous?.x || point.y !== previous.y;
+    });
+    if (contour.length < 2) {
+      continue;
+    }
+    const firstPoint = contour[0]!;
+    const lastPoint = contour[contour.length - 1]!;
+    if (firstPoint.x === lastPoint.x && firstPoint.y === lastPoint.y) {
+      contour.pop();
+    }
+    const edgeNormals = contour.map((point, i) => {
+      const next = contour[(i + 1) % contour.length]!;
+      const dx = next.x - point.x;
+      const dy = next.y - point.y;
+      const length = Math.hypot(dx, dy);
+      return length > 0 ? { x: dy / length, y: -dx / length } : { x: 0, y: 0 };
+    });
+    const capIndex = capCenter == undefined ? -1 : contour.indexOf(capCenter);
+    const outer = contour.map((point, i) => {
+      const incoming = edgeNormals[(i + contour.length - 1) % contour.length]!;
+      const outgoing = edgeNormals[i]!;
+      const turn = Math.atan2(
+        incoming.x * outgoing.y - incoming.y * outgoing.x,
+        incoming.x * outgoing.x + incoming.y * outgoing.y,
+      );
+      const before = {
+        x: point.x + incoming.x * fadeWidth,
+        y: point.y + incoming.y * fadeWidth,
+        z: point.z,
+      };
+      const after = {
+        x: point.x + outgoing.x * fadeWidth,
+        y: point.y + outgoing.y * fadeWidth,
+        z: point.z,
+      };
+      if (turn > 0) {
+        const start = Math.atan2(incoming.y, incoming.x);
+        const steps = Math.ceil(turn / (Math.PI / 16));
+        let previous = before;
+        for (let step = 1; step <= steps; step++) {
+          const angle = start + (turn * step) / steps;
+          const next =
+            step === steps
+              ? after
+              : {
+                  x: point.x + Math.cos(angle) * fadeWidth,
+                  y: point.y + Math.sin(angle) * fadeWidth,
+                  z: point.z,
+                };
+          if (capCenter == undefined || capIndex < 0) {
+            vertices.push(point, previous, next);
+            colors.push(color, transparent, transparent);
+            previous = next;
+            continue;
+          }
+          let polygon: GlowVertex[] = [
+            { position: point, fade: 0 },
+            { position: previous, fade: 1 },
+            { position: next, fade: 1 },
+          ];
+          const incomingCap = edgeNormals[(capIndex + contour.length - 1) % contour.length]!;
+          const outgoingCap = edgeNormals[capIndex]!;
+          if (i === (capIndex + 1) % contour.length) {
+            polygon = clipAtJoin(polygon, capCenter, {
+              x: incomingCap.x - outgoingCap.x,
+              y: incomingCap.y - outgoingCap.y,
+            });
+          } else if (i === (capIndex + contour.length - 1) % contour.length) {
+            polygon = clipAtJoin(polygon, capCenter, {
+              x: outgoingCap.x - incomingCap.x,
+              y: outgoingCap.y - incomingCap.y,
+            });
+          }
+          for (let j = 1; j < polygon.length - 1; j++) {
+            for (const vertex of [polygon[0]!, polygon[j]!, polygon[j + 1]!]) {
+              vertices.push(vertex.position);
+              colors.push({ ...color, a: color.a * (1 - vertex.fade) });
+            }
+          }
+          previous = next;
+        }
+      }
+      return { incoming: before, outgoing: after, turn };
+    });
+    for (let i = 0; i < contour.length; i++) {
+      const next = (i + 1) % contour.length;
+      let polygon: GlowVertex[] = [
+        { position: contour[i]!, fade: 0 },
+        { position: contour[next]!, fade: 0 },
+        { position: outer[next]!.incoming, fade: 1 },
+        { position: outer[i]!.outgoing, fade: 1 },
+      ];
+      const normal = edgeNormals[i]!;
+      if (outer[i]!.turn < 0) {
+        const previous = edgeNormals[(i + contour.length - 1) % contour.length]!;
+        polygon = clipAtJoin(polygon, contour[i]!, {
+          x: previous.x - normal.x,
+          y: previous.y - normal.y,
+        });
+      }
+      if (outer[next]!.turn < 0) {
+        const following = edgeNormals[next]!;
+        polygon = clipAtJoin(polygon, contour[next]!, {
+          x: following.x - normal.x,
+          y: following.y - normal.y,
+        });
+      }
+      for (let j = 1; j < polygon.length - 1; j++) {
+        for (const vertex of [polygon[0]!, polygon[j]!, polygon[j + 1]!]) {
+          vertices.push(vertex.position);
+          colors.push({ ...color, a: color.a * (1 - vertex.fade) });
+        }
+      }
+    }
+  }
+}
+
 export function laneToTriangleListPrimitive(
   leftLaneBoundaries: MarkerPoint[][],
   rightLaneBoundaries: MarkerPoint[][],
   color: Color,
   laneWidth: number,
+  freeLaneBoundaries: MarkerPoint[][] = [],
+  freeLaneWidth = laneWidth,
 ): TriangleListPrimitive {
   try {
     const vertices: Point3[] = [];
@@ -487,6 +723,9 @@ export function laneToTriangleListPrimitive(
 
     appendLaneSideTriangles(leftLaneBoundaries, add);
     appendLaneSideTriangles(rightLaneBoundaries, subtract);
+    for (const boundary of freeLaneBoundaries) {
+      appendFreeBoundaryGlow(boundary, color, freeLaneWidth, vertices, colors);
+    }
 
     return {
       pose: {
