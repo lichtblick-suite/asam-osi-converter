@@ -456,9 +456,44 @@ function appendFreeBoundaryGlow(
         z: point.position.z,
       };
     });
+  const closeContour = (contour: Point3[]): { points: Point3[]; capCenter: Point3 | undefined } => {
+    const start = contour[0]!;
+    const end = contour[contour.length - 1]!;
+    if (start.x === end.x && start.y === end.y) {
+      return { points: contour.slice(0, -1), capCenter: undefined };
+    }
+    const next = contour[1]!;
+    const previous = contour[contour.length - 2]!;
+    const dx = next.x - start.x;
+    const dy = next.y - start.y;
+    const closingDx = end.x - previous.x;
+    const closingDy = end.y - previous.y;
+    const cross = dx * closingDy - dy * closingDx;
+    if (Math.abs(cross) > 1e-12) {
+      const offsetX = previous.x - start.x;
+      const offsetY = previous.y - start.y;
+      const t = (offsetX * closingDy - offsetY * closingDx) / cross;
+      const u = (offsetX * dy - offsetY * dx) / cross;
+      if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+        return {
+          points: [
+            { x: start.x + t * dx, y: start.y + t * dy, z: start.z + t * (next.z - start.z) },
+            ...contour.slice(1, -1),
+          ],
+          capCenter: undefined,
+        };
+      }
+    }
+    return { points: [...contour, first.position], capCenter: first.position };
+  };
   const right = side(1);
-  const left = side(-1).reverse();
-  const contours = closed ? [right, left] : [[...right, ...left]];
+  const left = side(-1);
+  const contours = closed
+    ? [closeContour(right), closeContour(left)]
+    : [{ points: [...right, ...left.reverse()], capCenter: undefined }];
+  if (closed) {
+    contours[1]!.points.reverse();
+  }
   const transparent = { ...color, a: 0 };
   type GlowVertex = { position: Point3; fade: number };
   const clipAtJoin = (
@@ -498,7 +533,7 @@ function appendFreeBoundaryGlow(
     }
     return clipped;
   };
-  for (const rawContour of contours) {
+  for (const { points: rawContour, capCenter } of contours) {
     const contour = rawContour.filter((point, i) => {
       const previous = rawContour[i - 1];
       return point.x !== previous?.x || point.y !== previous.y;
@@ -518,6 +553,7 @@ function appendFreeBoundaryGlow(
       const length = Math.hypot(dx, dy);
       return length > 0 ? { x: dy / length, y: -dx / length } : { x: 0, y: 0 };
     });
+    const capIndex = capCenter == undefined ? -1 : contour.indexOf(capCenter);
     const outer = contour.map((point, i) => {
       const incoming = edgeNormals[(i + contour.length - 1) % contour.length]!;
       const outgoing = edgeNormals[i]!;
@@ -549,8 +585,36 @@ function appendFreeBoundaryGlow(
                   y: point.y + Math.sin(angle) * fadeWidth,
                   z: point.z,
                 };
-          vertices.push(point, previous, next);
-          colors.push(color, transparent, transparent);
+          if (capCenter == undefined || capIndex < 0) {
+            vertices.push(point, previous, next);
+            colors.push(color, transparent, transparent);
+            previous = next;
+            continue;
+          }
+          let polygon: GlowVertex[] = [
+            { position: point, fade: 0 },
+            { position: previous, fade: 1 },
+            { position: next, fade: 1 },
+          ];
+          const incomingCap = edgeNormals[(capIndex + contour.length - 1) % contour.length]!;
+          const outgoingCap = edgeNormals[capIndex]!;
+          if (i === (capIndex + 1) % contour.length) {
+            polygon = clipAtJoin(polygon, capCenter, {
+              x: incomingCap.x - outgoingCap.x,
+              y: incomingCap.y - outgoingCap.y,
+            });
+          } else if (i === (capIndex + contour.length - 1) % contour.length) {
+            polygon = clipAtJoin(polygon, capCenter, {
+              x: outgoingCap.x - incomingCap.x,
+              y: outgoingCap.y - incomingCap.y,
+            });
+          }
+          for (let j = 1; j < polygon.length - 1; j++) {
+            for (const vertex of [polygon[0]!, polygon[j]!, polygon[j + 1]!]) {
+              vertices.push(vertex.position);
+              colors.push({ ...color, a: color.a * (1 - vertex.fade) });
+            }
+          }
           previous = next;
         }
       }
