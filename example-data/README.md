@@ -14,13 +14,13 @@ Another option to create traces is the OpenPASS [gt-gen-simlator](https://gitlab
 
 With this MCAP you can simply test stop line road marking.
 
-### NDS Crosswalks
+### Crosswalk Lane Variations
 
-**File Name:** nds_crosswalk_missing.mcap
+**File Name:** [CrosswalkLaneVariations.mcap](CrosswalkLaneVariations.mcap)
 
-Urban scene with two `ZEBRA_CROSSING` road markings (IDs 6452 and 6221) for testing zebra crossing visualization.
+Use this trace to check how zebra crossing stripes, gap fill, and borders render across lane variations.
 
-This trace does not follow the OSI road marking geometry yet, so `tests/exampleData.roadmarkings.spec.ts` fails for it. All eight road markings use identity orientation, which makes them stand upright instead of lying on the road, their boxes are up to 2.4 m off the road surface, and `monochrome_color` is `UNKNOWN`. A flat marking needs `pitch = -π/2` and `yaw + roll = lane heading + π`; see [Road Markings](../docs/reference/road-markings.md).
+See [Road Markings](../docs/reference/road-markings.md) for the OSI geometry conventions.
 
 ### Moving Host with 3D Model
 
