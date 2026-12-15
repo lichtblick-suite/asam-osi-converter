@@ -357,67 +357,6 @@ function appendArrowVerticesAndColors(
   }
 }
 
-function add(a: number, b: number): number {
-  return a + b;
-}
-
-function subtract(a: number, b: number): number {
-  return a - b;
-}
-
-/**
- * Creates an offset line from the original boundary line by applying a specified operation (add or subtract) and offset.
- * To calculate the offset a normal vector perpendicular to the line orientation is used.
- * This function generates a new list of points that are offset from the original boundary line.
- *
- * @param originalBoundaryLine - An array of LaneBoundaryPoint objects representing the original boundary line.
- * @param operation - The passed function is used to calculate the normal vector perpendicular to the line orientation. ('add' is used for offset to the left, 'subtract' for offset to the right)
- * @param offset - Optional offset distance to be applied to the original boundary line. If not given, half of the width of each boundary point is used.
- * @returns An array of Point3 objects representing the offset boundary line.
- */
-function createOffsetLine(
-  originalBoundaryLine: MarkerPoint[],
-  operation: (a: number, b: number) => number,
-  offset?: number,
-): Point3[] {
-  const offsetBoundaryLine: Point3[] = [];
-  let nx: number | undefined;
-  let ny: number | undefined;
-  let offsetValue: number;
-  for (let i = 0; i < originalBoundaryLine.length; i++) {
-    if (offset == undefined) {
-      offsetValue = originalBoundaryLine[i]!.width / 2;
-    } else {
-      offsetValue = offset;
-    }
-    const p1 = originalBoundaryLine[i]!.position;
-    if (i < originalBoundaryLine.length - 1) {
-      const p2 = originalBoundaryLine[i + 1]!.position;
-      const dx = p2.x - p1.x;
-      const dy = p2.y - p1.y;
-      const dz = p2.z - p1.z;
-      const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (distance === 0) {
-        // two identical boundary points; add point without offset (should not happen because duplicates are removed beforehand)
-        offsetBoundaryLine.push(originalBoundaryLine[i]!.position);
-        continue;
-      }
-      nx = dy / distance;
-      ny = -dx / distance;
-    }
-
-    if (nx != undefined && ny != undefined) {
-      const offsetPoint: Point3 = {
-        x: operation(p1.x, nx * offsetValue),
-        y: operation(p1.y, ny * offsetValue),
-        z: p1.z, // Normal vector is perpendicular to the z-axis as OSI does not define any orientation of the lane boundary width/height
-      };
-      offsetBoundaryLine.push(offsetPoint);
-    }
-  }
-  return offsetBoundaryLine;
-}
-
 function updateMarkerNormal(
   normal: Vector3,
   deltaX: number,
@@ -713,10 +652,8 @@ export function laneToTriangleListPrimitive(
     const vertices: Point3[] = [];
     const colors: Color[] = [];
 
-    const appendLaneSideTriangles = (
-      boundaries: MarkerPoint[][],
-      operation: (a: number, b: number) => number,
-    ) => {
+    const transparent = { ...color, a: 0 };
+    const appendLaneSideTriangles = (boundaries: MarkerPoint[][], side: 1 | -1) => {
       for (const boundary of boundaries) {
         // De-duplicate within each segment only. Do not merge segments, as
         // that can introduce long artificial jump edges between boundaries.
@@ -739,38 +676,53 @@ export function laneToTriangleListPrimitive(
           continue;
         }
 
-        const boundaryEdge = createOffsetLine(deduplicatedBoundary, operation);
-        const offsetBoundary = createOffsetLine(deduplicatedBoundary, operation, laneWidth);
-        if (boundaryEdge.length !== offsetBoundary.length) {
-          throw new Error(
-            "The length of offset point list does not equal the length of boundary point list",
-          );
-        }
+        const normal = { x: 0, y: 0, z: 0 };
+        let previousEdge: Point3 | undefined;
+        let previousFade: Point3 | undefined;
+        for (let i = 0; i < deduplicatedBoundary.length; i++) {
+          const { position, width } = deduplicatedBoundary[i]!;
+          const incomingX = normal.x;
+          const incomingY = normal.y;
+          const next = deduplicatedBoundary[i + 1]?.position;
+          if (next != undefined) {
+            updateMarkerNormal(
+              normal,
+              next.x - position.x,
+              next.y - position.y,
+              deduplicatedBoundary,
+              i,
+            );
+          }
 
-        for (let i = 0; i < boundaryEdge.length - 1; i++) {
-          const p1 = boundaryEdge[i]!;
-          const p2 = boundaryEdge[i + 1]!;
-          const op1 = offsetBoundary[i]!;
-          const op2 = offsetBoundary[i + 1]!;
+          // The marker shares the incoming segment's end edge at each join.
+          const nx = i === 0 ? normal.x : incomingX;
+          const ny = i === 0 ? normal.y : incomingY;
+          const edge = {
+            x: position.x + (side * nx * width) / 2,
+            y: position.y + (side * ny * width) / 2,
+            z: position.z,
+          };
 
-          vertices.push(p1);
-          colors.push(color);
-          vertices.push(p2);
-          colors.push(color);
-          vertices.push(op1);
-          colors.push({ r: color.r, g: color.g, b: color.b, a: 0 }); // create transparency gradient towards the offset line
-          vertices.push(p2);
-          colors.push(color);
-          vertices.push(op1);
-          colors.push({ r: color.r, g: color.g, b: color.b, a: 0 });
-          vertices.push(op2);
-          colors.push({ r: color.r, g: color.g, b: color.b, a: 0 });
+          // Intersect the two offset lines, limiting the miter to twice the fade width.
+          const cosine = nx * normal.x + ny * normal.y;
+          const scale = (side * laneWidth) / Math.max(0.5, 1 + cosine);
+          const fade = {
+            x: position.x + (nx + normal.x) * scale,
+            y: position.y + (ny + normal.y) * scale,
+            z: position.z,
+          };
+          if (previousEdge != undefined && previousFade != undefined) {
+            vertices.push(previousEdge, edge, previousFade, edge, previousFade, fade);
+            colors.push(color, color, transparent, color, transparent, transparent);
+          }
+          previousEdge = edge;
+          previousFade = fade;
         }
       }
     };
 
-    appendLaneSideTriangles(leftLaneBoundaries, add);
-    appendLaneSideTriangles(rightLaneBoundaries, subtract);
+    appendLaneSideTriangles(leftLaneBoundaries, 1);
+    appendLaneSideTriangles(rightLaneBoundaries, -1);
     for (const boundary of freeLaneBoundaries) {
       appendFreeBoundaryGlow(boundary, color, freeLaneWidth, vertices, colors);
     }

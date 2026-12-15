@@ -492,6 +492,32 @@ describe("laneToTriangleListPrimitive", () => {
     ).toMatchObject({ points: [], colors: [] });
   });
 
+  it.each([1, -1])("keeps both sides shaded through a right-angle turn (%s)", (sign) => {
+    const side = (x: number, y: number) => ({ ...mkPoint(x, sign * y), width: 0.12 });
+    const inside = [side(12, 0), side(14, 0), side(14, 2)];
+    const outside = [side(12, -2), side(16, -2), side(16, 2)];
+    const left = sign === 1 ? inside : outside;
+    const right = sign === 1 ? outside : inside;
+    const glow = laneToTriangleListPrimitive([left], [right], color, 0.75);
+
+    for (const [x, y] of [
+      [13.91, -0.53],
+      [14.61, 0.15],
+      [15.43, -1.51],
+      [15.39, 0.32],
+    ] as const) {
+      expect(coverageAt(glow, { x, y: sign * y })).toBe(1);
+    }
+    for (const [x, y] of [
+      [13.91, -0.02],
+      [14.01, 1.5],
+      [15.73, -1.98],
+      [15, -1],
+    ] as const) {
+      expect(coverageAt(glow, { x, y: sign * y })).toBe(0);
+    }
+  });
+
   it("generates 6 vertices per quad for a single boundary on each side", () => {
     // 3-point boundary → 2 quads → 12 vertices per side, 24 total
     const left: MarkerPoint[][] = [[mkPoint(0, 5), mkPoint(1, 5), mkPoint(2, 5)]];
@@ -619,7 +645,7 @@ describe("laneToTriangleListPrimitive", () => {
 
       // First boundary-edge vertex (p1 of first quad) derives from A(0,0),
       // not B(1,2), proving the first occurrence is kept.
-      // createOffsetLine shifts x slightly, so check it's closer to 0 than to 1.
+      // The marker edge shifts x slightly, so check it's closer to 0 than to 1.
       expect(Math.abs(result.points[0]!.x)).toBeLessThan(0.5);
     });
 
