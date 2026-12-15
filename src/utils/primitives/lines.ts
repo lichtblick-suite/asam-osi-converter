@@ -630,7 +630,7 @@ function appendFreeBoundaryGlow(
       const before = offset(incoming);
       const after = offset(outgoing);
       if (turn > 0) {
-        const steps = Math.ceil(turn / (Math.PI / 16));
+        const steps = Math.ceil(turn / (Math.PI / 4));
         let previous = before;
         for (let step = 1; step <= steps; step++) {
           const t = step / steps;
