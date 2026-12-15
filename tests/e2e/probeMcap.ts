@@ -1,3 +1,4 @@
+import { LineType } from "@foxglove/schemas";
 import { SceneUpdate as SceneUpdateJsonSchema } from "@foxglove/schemas/jsonschema";
 import { IWritable, McapWriter } from "@mcap/core";
 import { writeFile } from "fs/promises";
@@ -5,9 +6,14 @@ import { writeFile } from "fs/promises";
 import { groundTruthOf, readProtobufMessages } from "../helpers/mcap";
 import {
   matrixToQuaternion,
+  OSI_CONVENTION,
+  predictCrossingGaps,
+  ProbeMarking,
   predictRoadMarkingBoxes,
   PROBE_MARKINGS,
 } from "../helpers/osiGeometry";
+
+import { ZEBRA_CROSSING_GAP_COLOR } from "@/config/constants";
 
 export const PROBE_SCENE_TOPIC = "/probe/scene";
 
@@ -29,7 +35,7 @@ class BufferWritable implements IWritable {
   }
 }
 
-/** The probe markings drawn directly as foxglove.SceneUpdate cubes from the reference model. */
+/** The probe markings drawn directly as a foxglove.SceneUpdate from the reference model. */
 function probeSceneUpdate(logTime: bigint) {
   const billion = BigInt(1_000_000_000);
   const timestamp = { sec: Number(logTime / billion), nsec: Number(logTime % billion) };
@@ -42,22 +48,51 @@ function probeSceneUpdate(logTime: bigint) {
       lifetime: { sec: 0, nsec: 0 },
       frame_locked: true,
       metadata: [],
-      cubes: predictRoadMarkingBoxes(marking).map(({ center, rotation, size }) => ({
-        pose: {
-          position: { x: center[0], y: center[1], z: center[2] },
-          orientation: matrixToQuaternion(rotation),
-        },
-        size: { x: size[0], y: size[1], z: size[2] },
-        color: { r: marking.rgb[0], g: marking.rgb[1], b: marking.rgb[2], a: 1 },
-      })),
+      cubes: probeCubes(marking),
       arrows: [],
       spheres: [],
       cylinders: [],
-      lines: [],
+      lines: marking.name === "violet" ? [probeCrossingBorder(marking)] : [],
       triangles: [],
       texts: [],
       models: [],
     })),
+  };
+}
+
+function probeCubes(marking: ProbeMarking) {
+  const stripes = predictRoadMarkingBoxes(marking);
+  const gaps = predictCrossingGaps(marking, stripes);
+  return [...stripes, ...gaps].map(({ center, rotation, size }, index) => ({
+    pose: {
+      position: { x: center[0], y: center[1], z: center[2] },
+      orientation: matrixToQuaternion(rotation),
+    },
+    size: { x: size[0], y: size[1], z: size[2] },
+    color:
+      index < stripes.length
+        ? { r: marking.rgb[0], g: marking.rgb[1], b: marking.rgb[2], a: 1 }
+        : ZEBRA_CROSSING_GAP_COLOR,
+  }));
+}
+
+function probeCrossingBorder(marking: (typeof PROBE_MARKINGS)[number]) {
+  const { position, orientation, dimension } = marking.base;
+  const { rotation, size } = OSI_CONVENTION(orientation, dimension);
+  return {
+    type: LineType.LINE_LOOP,
+    pose: { position, orientation: matrixToQuaternion(rotation) },
+    thickness: 1,
+    scale_invariant: true,
+    points: [
+      { x: size[0] / 2, y: -size[1] / 2, z: -size[2] / 2 },
+      { x: size[0] / 2, y: size[1] / 2, z: -size[2] / 2 },
+      { x: size[0] / 2, y: size[1] / 2, z: size[2] / 2 },
+      { x: size[0] / 2, y: -size[1] / 2, z: size[2] / 2 },
+    ],
+    color: { r: marking.rgb[0], g: marking.rgb[1], b: marking.rgb[2], a: 1 },
+    colors: [],
+    indices: [],
   };
 }
 

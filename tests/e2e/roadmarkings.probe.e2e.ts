@@ -2,7 +2,7 @@
  * Render probe: does Lichtblick show road markings where the OSI specification puts them?
  *
  * Six probe markings (see PROBE_MARKINGS) are rendered through two independent paths:
- * - D1: boxes computed by the OSI reference model, published as a plain foxglove.SceneUpdate
+ * - D1: geometry computed by the OSI reference model, published as a plain foxglove.SceneUpdate
  * - D2: the same markings as OSI ground truth, converted by this extension
  *
  * Both top-view screenshots are measured against the reference model. D1 validates the
@@ -17,7 +17,6 @@ import { PNG } from "pngjs";
 import {
   centroid,
   colorMasks,
-  countComponents,
   countDifferentPixels,
   decodePng,
   fitAffine,
@@ -130,10 +129,6 @@ test("road markings render where the OSI specification puts them", async () => {
         expect.soft(worst, `probe set detects: ${name}`).toBeLessThan(MAX_WRONG_IOU);
       }
 
-      const zebra = PROBE_MARKINGS.find((m) => m.name === "violet")!;
-      expect(countComponents(masks.violet!), "zebra stripes").toBe(
-        predictRoadMarkingBoxes(zebra).length,
-      );
       // Green and blue are the same rotation written with different Euler angles (gimbal lock)
       const [green, blue] = [centroid(masks.green!)!, centroid(masks.blue!)!];
       const moved = shift(

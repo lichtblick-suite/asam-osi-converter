@@ -254,6 +254,38 @@ export function predictRoadMarkingBoxes(
   }));
 }
 
+export function predictCrossingGaps(marking: RoadMarkingLike, stripes: Box[]): Box[] {
+  if (
+    marking.classification.traffic_main_sign_type !==
+      TrafficSign_MainSign_Classification_Type.ZEBRA_CROSSING ||
+    marking.classification.type !== RoadMarking_Classification_Type.SYMBOLIC_TRAFFIC_SIGN
+  ) {
+    return [];
+  }
+  const { position, orientation, dimension } = marking.base;
+  const center: Vec3 = [position.x, position.y, position.z];
+  const { rotation, size } = OSI_CONVENTION(orientation, dimension);
+  const axis = column(rotation, 1);
+  const gaps: Box[] = [];
+  function addGap(start: number, end: number): void {
+    if (end - start > 1e-9) {
+      gaps.push({
+        center: add(center, scale(axis, (start + end) / 2)),
+        rotation,
+        size: [size[0], end - start, size[2]],
+      });
+    }
+  }
+  let gapStart = -size[1] / 2;
+  for (const stripe of stripes) {
+    const midpoint = dot(sub(stripe.center, center), axis);
+    addGap(gapStart, midpoint - stripe.size[1] / 2);
+    gapStart = midpoint + stripe.size[1] / 2;
+  }
+  addGap(gapStart, size[1] / 2);
+  return gaps;
+}
+
 export const PROBE_CENTER: Vec3 = [1000, 1000, 0];
 
 export interface ProbeMarking extends RoadMarkingLike {

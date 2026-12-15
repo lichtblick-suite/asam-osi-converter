@@ -1,5 +1,5 @@
 import { buildRoadMarkingEntity } from "@features/roadmarkings";
-import { Quaternion } from "@foxglove/schemas";
+import { LineType, Quaternion } from "@foxglove/schemas";
 import {
   RoadMarking,
   RoadMarking_Classification_Color,
@@ -109,10 +109,11 @@ describe("buildRoadMarkingEntity", () => {
         mainSignType: ZEBRA,
         width: 4,
       });
-      const cubes = buildRoadMarkingEntity(marking, PREFIX, FRAME, TIME, undefined)!.cubes!;
+      const { cubes, lines } = buildRoadMarkingEntity(marking, PREFIX, FRAME, TIME, undefined)!;
 
       expect(cubes).toHaveLength(1);
-      expect(cubes[0]!.size!.y).toBe(4);
+      expect(cubes![0]!.size!.y).toBe(4);
+      expect(lines).toEqual([]);
     });
 
     it("splits the width into centered stripes along local y spanning the full height", () => {
@@ -128,8 +129,9 @@ describe("buildRoadMarkingEntity", () => {
       });
       const cubes = buildRoadMarkingEntity(marking, PREFIX, FRAME, TIME, undefined)!.cubes!;
 
-      expect(cubes.map((c) => c!.pose!.position!.y)).toEqual([18.5, 19.5, 20.5, 21.5]);
-      for (const cube of cubes) {
+      const stripes = cubes.filter((cube) => cube?.color?.a === 1);
+      expect(stripes.map((c) => c!.pose!.position!.y)).toEqual([18.5, 19.5, 20.5, 21.5]);
+      for (const cube of stripes) {
         expect(cube!.pose!.position!.x).toBe(10);
         expect(cube!.pose!.position!.z).toBe(1);
         expect(cube!.size).toEqual({ x: 0.1, y: 0.5, z: 3 });
@@ -152,7 +154,9 @@ describe("buildRoadMarkingEntity", () => {
         length: 0.1,
         height: 4,
       });
-      const cubes = buildRoadMarkingEntity(marking, PREFIX, FRAME, TIME, undefined)!.cubes!;
+      const cubes = buildRoadMarkingEntity(marking, PREFIX, FRAME, TIME, undefined)!.cubes!.filter(
+        (cube) => cube?.color?.a === 1,
+      );
 
       expect(cubes).toHaveLength(2);
       const expectedX = [5.5, 4.5];
@@ -162,6 +166,51 @@ describe("buildRoadMarkingEntity", () => {
         expect(cube!.pose!.position!.z).toBeCloseTo(0.5, 9);
         expect(cube!.pose!.orientation).toEqual(eulerToQuaternion(0, -Math.PI / 2, Math.PI / 2));
       });
+    });
+
+    it("outlines the full crossing even when the stripes stop short of its edges", () => {
+      const marking = createRoadMarking({
+        type: SYMBOLIC,
+        mainSignType: ZEBRA,
+        x: 5,
+        y: 7,
+        z: 0.5,
+        pitch: -Math.PI / 2,
+        yaw: Math.PI / 2,
+        width: 4,
+        length: 0.1,
+        height: 3,
+      });
+      const result = buildRoadMarkingEntity(marking, PREFIX, FRAME, TIME, undefined);
+
+      const gaps = result?.cubes?.filter((cube) => cube?.color?.a === 0.25);
+      expect(gaps?.map((cube) => cube?.size?.y)).toEqual([0.25, 0.5, 0.5, 0.5, 0.25]);
+      expect(gaps?.map((cube) => cube?.pose?.position?.x)).toEqual([6.875, 6, 5, 4, 3.125]);
+      for (const gap of gaps ?? []) {
+        expect(gap?.color).toEqual({ r: 0.2, g: 0.2, b: 0.2, a: 0.25 });
+        expect(gap?.size?.z).toBe(3);
+      }
+
+      expect(result?.lines).toEqual([
+        {
+          type: LineType.LINE_LOOP,
+          pose: {
+            position: { x: 5, y: 7, z: 0.5 },
+            orientation: eulerToQuaternion(0, -Math.PI / 2, Math.PI / 2),
+          },
+          thickness: 1,
+          scale_invariant: true,
+          points: [
+            { x: 0.05, y: -2, z: -1.5 },
+            { x: 0.05, y: 2, z: -1.5 },
+            { x: 0.05, y: 2, z: 1.5 },
+            { x: 0.05, y: -2, z: 1.5 },
+          ],
+          color: result?.cubes?.[0]?.color,
+          colors: [],
+          indices: [],
+        },
+      ]);
     });
 
     it("renders a single stripe no wider than the marking for narrow widths", () => {
@@ -184,6 +233,7 @@ describe("buildRoadMarkingEntity", () => {
       const result = buildRoadMarkingEntity(marking, PREFIX, FRAME, TIME, undefined);
 
       expect(result!.cubes).toHaveLength(1);
+      expect(result!.lines).toEqual([]);
     });
 
     // Orientations from example-data/MovingHostWithStopLineVariations.mcap (gimbal lock,
@@ -211,7 +261,7 @@ describe("buildRoadMarkingEntity", () => {
         FRAME,
         TIME,
         undefined,
-      )!.cubes!;
+      )!.cubes!.filter((cube) => cube?.color?.a === 1);
       const toBoxFrame = invertQuaternion(stop.pose!.orientation as Quaternion);
       const center = stop.pose!.position!;
 

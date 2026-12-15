@@ -12,6 +12,7 @@ import {
   maxAbsDifference,
   norm,
   pointSetDistance,
+  predictCrossingGaps,
   predictRoadMarkingBoxes,
   PROBE_MARKINGS,
   quaternionToMatrix,
@@ -124,13 +125,14 @@ describe("road marking converter vs. OSI reference model", () => {
     "renders the %s probe marking exactly as predicted",
     (_name, marking) => {
       const actual = convertedBoxes(marking);
-      const expected = predictRoadMarkingBoxes(marking);
+      const stripes = predictRoadMarkingBoxes(marking);
+      const expected = [...stripes, ...predictCrossingGaps(marking, stripes)];
       expect(actual).toHaveLength(expected.length);
       actual.forEach((box, i) => {
         const prediction = expected[i]!;
         expect(norm(sub(box.center, prediction.center))).toBeLessThan(1e-9);
         expect(maxAbsDifference(box.rotation, prediction.rotation)).toBeLessThan(1e-12);
-        expect(box.size).toEqual(prediction.size);
+        expect(norm(sub(box.size, prediction.size))).toBeLessThan(1e-9);
       });
     },
   );
