@@ -57,7 +57,7 @@ export function pointListToTriangleListPrimitive(
   let previousBottomRight2: Point3 | undefined;
   let previousTopLeft2: Point3 | undefined;
   let previousTopRight2: Point3 | undefined;
-  let normal: Vector3 | undefined;
+  const normal = { x: 0, y: 0, z: 0 };
 
   // Add vertices and colors for each lane boundary section between the current and next boundary point
   for (let i = 0; i < points.length - 1; i++) {
@@ -105,7 +105,7 @@ export function pointListToTriangleListPrimitive(
       }
     }
 
-    normal = markerNormal(points, i, normal);
+    updateMarkerNormal(normal, dx, dy, points, i);
     const { x: nx, y: ny } = normal;
 
     // Calculate top and bottom vertices for first boundary point of the lane boundary section
@@ -418,20 +418,31 @@ function createOffsetLine(
   return offsetBoundaryLine;
 }
 
-function markerNormal(points: MarkerPoint[], index: number, previous?: Vector3): Vector3 {
-  const start = points[index]!.position;
-  let end = points[index + 1]!.position;
-  if (end.x === start.x && end.y === start.y) {
-    if (previous != undefined) {
-      return previous;
+function updateMarkerNormal(
+  normal: Vector3,
+  deltaX: number,
+  deltaY: number,
+  points: MarkerPoint[],
+  index: number,
+): void {
+  let dx = deltaX;
+  let dy = deltaY;
+  if (dx === 0 && dy === 0) {
+    if (normal.x !== 0 || normal.y !== 0) {
+      return;
     }
+    const start = points[index]!.position;
     const next = points.find(({ position }) => position.x !== start.x || position.y !== start.y);
     if (next == undefined) {
-      return { x: 0, y: -1, z: 0 };
+      normal.y = -1;
+      return;
     }
-    end = next.position;
+    dx = next.position.x - start.x;
+    dy = next.position.y - start.y;
   }
-  return unitVector({ x: end.y - start.y, y: start.x - end.x, z: 0 });
+  const length = Math.hypot(dx, dy, 0);
+  normal.x = dy / length;
+  normal.y = -dx / length;
 }
 
 function unitVector(v: Vector3): Vector3 {
@@ -471,26 +482,25 @@ function appendFreeBoundaryGlow(
   const first = points[0]!;
   const last = points[points.length - 1]!;
   const closed = samePosition(first.position, last.position);
-  const normals: Vector3[] = [];
+  const markerDirection = { x: 0, y: 0, z: 0 };
   const surfaces: Vector3[] = [];
+  const right: Point3[] = [];
+  const left: Point3[] = [];
+  const appendSides = ({ position, width }: MarkerPoint) => {
+    const dx = (markerDirection.x * width) / 2;
+    const dy = (markerDirection.y * width) / 2;
+    right.push({ x: position.x + dx, y: position.y + dy, z: position.z });
+    left.push({ x: position.x - dx, y: position.y - dy, z: position.z });
+  };
   for (let i = 0; i < points.length - 1; i++) {
-    const normal = markerNormal(points, i, normals[i - 1]);
-    normals.push(normal);
     const tangent = difference(points[i + 1]!.position, points[i]!.position);
-    surfaces.push(unitVector(crossProduct(normal, tangent)));
+    updateMarkerNormal(markerDirection, tangent.x, tangent.y, points, i);
+    surfaces.push(unitVector(crossProduct(markerDirection, tangent)));
+    if (i === 0) {
+      appendSides(first);
+    }
+    appendSides(points[i + 1]!);
   }
-  const sampleIndex = new Map<Point3, number>();
-  const side = (sign: number): Point3[] =>
-    points.map((point, i) => {
-      const normal = normals[i === 0 ? 0 : i - 1]!;
-      const vertex = {
-        x: point.position.x + (sign * normal.x * point.width) / 2,
-        y: point.position.y + (sign * normal.y * point.width) / 2,
-        z: point.position.z,
-      };
-      sampleIndex.set(vertex, i);
-      return vertex;
-    });
   const closeContour = (contour: Point3[]): { points: Point3[]; capCenter: Point3 | undefined } => {
     const start = contour[0]!;
     const end = contour[contour.length - 1]!;
@@ -521,8 +531,6 @@ function appendFreeBoundaryGlow(
     }
     return { points: [...contour, first.position], capCenter: first.position };
   };
-  const right = side(1);
-  const left = side(-1);
   const contours = closed
     ? [closeContour(right), closeContour(left)]
     : [{ points: [...right, ...left.reverse()], capCenter: undefined }];
@@ -531,6 +539,18 @@ function appendFreeBoundaryGlow(
   }
   const transparent = { ...color, a: 0 };
   type GlowVertex = { position: Point3; fade: number };
+  const appendPolygon = (polygon: GlowVertex[]) => {
+    for (let j = 1; j < polygon.length - 1; j++) {
+      for (const vertex of [polygon[0]!, polygon[j]!, polygon[j + 1]!]) {
+        vertices.push(vertex.position);
+        if (vertex.fade === 0 || vertex.fade === 1) {
+          colors.push(vertex.fade === 0 ? color : transparent);
+        } else {
+          colors.push({ ...color, a: color.a * (1 - vertex.fade) });
+        }
+      }
+    }
+  };
   const clipAtJoin = (polygon: GlowVertex[], corner: Point3, normal: Vector3): GlowVertex[] => {
     if (Math.hypot(normal.x, normal.y, normal.z) < 1e-12) {
       return polygon;
@@ -563,8 +583,19 @@ function appendFreeBoundaryGlow(
     }
     return clipped;
   };
-  for (const { points: rawContour, capCenter } of contours) {
-    const contour = rawContour.filter((point, i) => !samePosition(point, rawContour[i - 1]));
+  for (const [side, { points: rawContour, capCenter }] of contours.entries()) {
+    const contour: Point3[] = [];
+    const samples: number[] = [];
+    for (let i = 0; i < rawContour.length; i++) {
+      const point = rawContour[i]!;
+      if (samePosition(point, rawContour[i - 1])) {
+        continue;
+      }
+      // The left side runs backwards. A synthetic closing cap belongs to the first sample.
+      const reversed = side === 1 || i >= points.length;
+      samples.push(point === capCenter ? 0 : reversed ? rawContour.length - 1 - i : i);
+      contour.push(point);
+    }
     if (contour.length < 2) {
       continue;
     }
@@ -577,14 +608,13 @@ function appendFreeBoundaryGlow(
     const tangents = contour.map((point, i) =>
       unitVector(difference(contour[(i + 1) % contour.length]!, point)),
     );
-    const edgeNormals = contour.map((point, i) => {
-      const next = contour[(i + 1) % contour.length]!;
-      const start = sampleIndex.get(point) ?? 0;
-      const end = sampleIndex.get(next) ?? 0;
+    const edgeNormals = tangents.map((tangent, i) => {
+      const start = samples[i]!;
+      const end = samples[(i + 1) % contour.length]!;
       // The closing edge wraps back to the first sample. End caps use the adjacent segment.
       const segment =
         closed && Math.abs(start - end) > 1 ? surfaces.length - 1 : Math.max(start, end) - 1;
-      return unitVector(crossProduct(tangents[i]!, surfaces[Math.max(0, segment)]!));
+      return unitVector(crossProduct(tangent, surfaces[Math.max(0, segment)]!));
     });
     const capIndex = capCenter == undefined ? -1 : contour.indexOf(capCenter);
     const outer = contour.map((point, i) => {
@@ -632,12 +662,7 @@ function appendFreeBoundaryGlow(
           } else if (i === (capIndex + contour.length - 1) % contour.length) {
             polygon = clipAtJoin(polygon, capCenter, difference(outgoingCap, incomingCap));
           }
-          for (let j = 1; j < polygon.length - 1; j++) {
-            for (const vertex of [polygon[0]!, polygon[j]!, polygon[j + 1]!]) {
-              vertices.push(vertex.position);
-              colors.push({ ...color, a: color.a * (1 - vertex.fade) });
-            }
-          }
+          appendPolygon(polygon);
           previous = next;
         }
       }
@@ -649,6 +674,14 @@ function appendFreeBoundaryGlow(
         continue;
       }
       const next = (i + 1) % contour.length;
+      if (outer[i]!.turn >= 0 && outer[next]!.turn >= 0) {
+        const start = contour[i]!;
+        const end = contour[next]!;
+        const farEnd = outer[next]!.incoming;
+        vertices.push(start, end, farEnd, start, farEnd, outer[i]!.outgoing);
+        colors.push(color, color, transparent, color, transparent, transparent);
+        continue;
+      }
       let polygon: GlowVertex[] = [
         { position: contour[i]!, fade: 0 },
         { position: contour[next]!, fade: 0 },
@@ -663,12 +696,7 @@ function appendFreeBoundaryGlow(
         const following = edgeNormals[next]!;
         polygon = clipAtJoin(polygon, contour[next]!, difference(following, normal));
       }
-      for (let j = 1; j < polygon.length - 1; j++) {
-        for (const vertex of [polygon[0]!, polygon[j]!, polygon[j + 1]!]) {
-          vertices.push(vertex.position);
-          colors.push({ ...color, a: color.a * (1 - vertex.fade) });
-        }
-      }
+      appendPolygon(polygon);
     }
   }
 }
