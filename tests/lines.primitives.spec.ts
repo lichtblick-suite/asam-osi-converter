@@ -15,6 +15,33 @@ describe("pointListToTriangleListPrimitive", () => {
   const color: Color = { r: 1, g: 1, b: 1, a: 1 };
   const options = { dashed: false, arrows: false, invertArrows: false };
 
+  it.each([0, 0.01])("keeps the marker width on a riser with horizontal run %s", (run) => {
+    const points = [
+      { x: 0, y: 0, z: 0 },
+      { x: 1, y: 0, z: 0 },
+      { x: 1 + run, y: 0, z: 1 },
+      { x: 2 + run, y: 0, z: 1 },
+    ].map((position) => ({ position, width: 0.2, height: 0 }));
+    const marker = pointListToTriangleListPrimitive(points, color, options);
+
+    expect(marker.points).toContainEqual({ ...points[2]!.position, y: -0.1 });
+    expect(marker.points).toContainEqual({ ...points[2]!.position, y: 0.1 });
+  });
+
+  it("renders a standalone vertical marker at its specified width", () => {
+    const points = [0, 1].map((z) => ({ position: { x: 0, y: 0, z }, width: 0.2, height: 0 }));
+    const marker = pointListToTriangleListPrimitive(points, color, options);
+
+    for (const z of [0, 1]) {
+      const edge = marker.points.filter((point) => point.z === z);
+      expect(edge).toHaveLength(3);
+      const width = Math.max(
+        ...edge.map((point) => Math.hypot(point.x - edge[0]!.x, point.y - edge[0]!.y)),
+      );
+      expect(width).toBeCloseTo(0.2);
+    }
+  });
+
   it("does not emit NaN vertices when consecutive points are identical", () => {
     const pointsWithDuplicate: MarkerPoint[] = [
       { position: { x: 0, y: 0, z: 0 }, width: 0.2, height: 0 },
@@ -290,10 +317,10 @@ describe("laneToTriangleListPrimitive", () => {
 
     expect(result.points.length).toBeGreaterThan(0);
     expect(
-      result.points.some((point) => point.z === 0 && point.x < -0.2 && Math.abs(point.y) < 0.2),
+      result.points.some((point) => point.z < 0 && point.x < -0.2 && Math.abs(point.y) < 0.2),
     ).toBe(true);
     expect(
-      result.points.some((point) => point.z === 4 && point.y < -0.2 && Math.abs(point.x) < 0.2),
+      result.points.some((point) => point.z > 4 && point.y < -0.2 && Math.abs(point.x) < 0.2),
     ).toBe(true);
   });
 
@@ -324,6 +351,35 @@ describe("laneToTriangleListPrimitive", () => {
     }
     expect(result.colors.some((c) => c.a === color.a)).toBe(true);
     expect(result.colors.some((c) => c.a === 0)).toBe(true);
+  });
+
+  it("keeps the glow level on both sides of a vertical elevation step", () => {
+    const boundary = [mkPoint(0, 0), mkPoint(10, 0), mkPoint(10, 0, 1), mkPoint(20, 0, 1)];
+    const glow = laneToTriangleListPrimitive([], [], color, 0.35, [boundary]);
+
+    expect(glow.points.some((point) => point.x === 0 && point.z === 0)).toBe(true);
+    expect(glow.points.some((point) => point.x === 20 && point.z === 1)).toBe(true);
+    const sides = new Set<number>();
+    for (let i = 0; i < glow.points.length; i += 3) {
+      const triangle = glow.points.slice(i, i + 3);
+      const level = triangle.every((point) => point.z === triangle[0]!.z);
+      if (level) {
+        continue;
+      }
+      expect(triangle.every((point) => point.x === 10)).toBe(true);
+      sides.add(Math.sign(triangle[0]!.y));
+    }
+    expect(sides).toEqual(new Set([-1, 1]));
+  });
+
+  it.each([0, 0.001, 1])("fades along a 3D boundary with horizontal run %s", (run) => {
+    const glow = laneToTriangleListPrimitive([], [], color, 0.35, [
+      [mkPoint(0, 0), mkPoint(run, 0, 1)],
+    ]);
+    const length = Math.hypot(run, 1);
+    expect(Math.max(...glow.points.map((point) => point.z))).toBeCloseTo(1 + 0.35 / length);
+    expect(Math.min(...glow.points.map((point) => point.z))).toBeCloseTo(-0.35 / length);
+    expect(Math.max(...glow.points.map((point) => point.y))).toBeCloseTo(0.45);
   });
 
   it("matches the rendered boundary outline at bends and changes in width and elevation", () => {
