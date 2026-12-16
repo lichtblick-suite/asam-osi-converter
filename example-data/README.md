@@ -34,7 +34,6 @@ The trace contains physical lanes and the original host vehicle at the flat inte
 It omits logical lanes, reference lines, and georeferencing from the source trace.
 
 These are synthetic elevation examples.
-Sideways rendering offsets remain horizontal, so the glow does not reconstruct road banking or crossfall.
 The MCAP metadata also records the layouts and their intersection lane IDs.
 
 ### Moving Host with Stop Line
