@@ -412,15 +412,6 @@ function appendFreeBoundaryGlow(
   vertices: Point3[],
   colors: Color[],
 ): void {
-  const points = boundary.filter(
-    (point, i) => !samePosition(point.position, boundary[i - 1]?.position),
-  );
-  if (points.length < 2) {
-    return;
-  }
-  const first = points[0]!;
-  const last = points[points.length - 1]!;
-  const closed = samePosition(first.position, last.position);
   const markerDirection = { x: 0, y: 0, z: 0 };
   const surfaces: Vector3[] = [];
   const right: Point3[] = [];
@@ -431,15 +422,26 @@ function appendFreeBoundaryGlow(
     right.push({ x: position.x + dx, y: position.y + dy, z: position.z });
     left.push({ x: position.x - dx, y: position.y - dy, z: position.z });
   };
-  for (let i = 0; i < points.length - 1; i++) {
-    const tangent = difference(points[i + 1]!.position, points[i]!.position);
-    updateMarkerNormal(markerDirection, tangent.x, tangent.y, points, i);
-    surfaces.push(unitVector(crossProduct(markerDirection, tangent)));
-    if (i === 0) {
-      appendSides(first);
+  for (let i = 0; i < boundary.length - 1; i++) {
+    const start = boundary[i]!;
+    const end = boundary[i + 1]!;
+    if (samePosition(start.position, end.position)) {
+      continue;
     }
-    appendSides(points[i + 1]!);
+    const tangent = difference(end.position, start.position);
+    updateMarkerNormal(markerDirection, tangent.x, tangent.y, boundary, i);
+    surfaces.push(unitVector(crossProduct(markerDirection, tangent)));
+    // Like the marker, reuse the previous end edge after the first visible segment.
+    if (right.length === 0) {
+      appendSides(start);
+    }
+    appendSides(end);
   }
+  if (right.length === 0) {
+    return;
+  }
+  const first = boundary[0]!;
+  const closed = samePosition(first.position, boundary[boundary.length - 1]!.position);
   const closeContour = (contour: Point3[]): { points: Point3[]; capCenter: Point3 | undefined } => {
     const start = contour[0]!;
     const end = contour[contour.length - 1]!;
@@ -531,7 +533,7 @@ function appendFreeBoundaryGlow(
         continue;
       }
       // The left side runs backwards. A synthetic closing cap belongs to the first sample.
-      const reversed = side === 1 || i >= points.length;
+      const reversed = side === 1 || i >= right.length;
       samples.push(point === capCenter ? 0 : reversed ? rawContour.length - 1 - i : i);
       contour.push(point);
     }

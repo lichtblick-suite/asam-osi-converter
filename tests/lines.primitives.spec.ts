@@ -482,6 +482,15 @@ describe("laneToTriangleListPrimitive", () => {
     expect(coverageAt(result, { x: -0.23, y: 0.13 })).toBe(1);
   });
 
+  it("starts the free boundary glow at the width of the first visible segment", () => {
+    const start = { ...mkPoint(0, 0), width: 0.4 };
+    const end = { ...mkPoint(10, 0), width: 0.4 };
+    const boundary = [{ ...start, width: 0.2 }, start, end];
+    expect(laneToTriangleListPrimitive([], [], color, laneWidth, [boundary])).toEqual(
+      laneToTriangleListPrimitive([], [], color, laneWidth, [[start, end]]),
+    );
+  });
+
   it("ignores repeated free boundary points", () => {
     const points = [mkPoint(0, 0), mkPoint(0, 0), mkPoint(10, 0), mkPoint(10, 0)];
     expect(laneToTriangleListPrimitive([], [], color, laneWidth, [points])).toEqual(
