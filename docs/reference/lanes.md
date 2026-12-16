@@ -46,7 +46,9 @@ Lane metadata includes `free_lane_boundary_ids`, alongside the existing left and
 ## Elevation
 
 Boundary points retain their Z coordinates, and the triangles interpolate between them.
-Sideways offsets remain horizontal in the XY plane.
+Marker width extends in the XY plane.
+The free boundary glow spreads perpendicular to each edge of the marker outline.
+If the boundary slopes and its width varies, this lateral offset can have a Z component.
 The renderer does not reconstruct road banking or crossfall.
 
 The [intersection elevation examples](https://github.com/Lichtblick-Suite/asam-osi-converter/blob/main/example-data/README.md#intersection-elevation-combinations) compare six layouts in one MCAP, with 15 m approach lanes.

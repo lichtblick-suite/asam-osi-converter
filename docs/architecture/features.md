@@ -95,7 +95,9 @@ Lane colors vary by type:
 The host vehicle's lane is highlighted in orange when identifiable.
 
 Boundary elevations are preserved.
-Sideways offsets remain in the XY plane, so the meshes follow slopes without reconstructing road banking or crossfall.
+Marker width extends in the XY plane.
+On a sloped free boundary with varying width, the glow can change elevation as it spreads sideways.
+The renderer does not reconstruct road banking or crossfall.
 
 See [Lanes Reference](../reference/lanes.md) for detailed color tables.
 
