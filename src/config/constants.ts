@@ -82,6 +82,8 @@ export const LANE_BOUNDARY_ARROWS_LENGTH = 0.3;
 export const LANE_BOUNDARY_ARROWS_WIDTH = 0.2;
 
 export const LANE_VISUALIZATION_WIDTH = 0.75; // width of the gradient surface area pointing from the boundary line to the side of the lane
+export const FREE_LANE_VISUALIZATION_WIDTH = 0.35;
+export const FREE_LANE_VISUALIZATION_OPACITY = 0.35;
 
 export const LANE_COLOR_HIGHLIGHT = { r: 1, g: 0.6, b: 0, a: 0.5 }; // used for is_host_vehicle_lane flag
 
@@ -96,7 +98,7 @@ export const LANE_TYPE: Record<Lane_Classification_Type, Color> = {
   [Lane_Classification_Type.UNKNOWN]: ColorCode("gray", 0.6),
   [Lane_Classification_Type.OTHER]: ColorCode("c", 0.6),
   [Lane_Classification_Type.DRIVING]: { r: 0, g: 1, b: 1, a: 0.5 },
-  [Lane_Classification_Type.INTERSECTION]: ColorCode("r", 0.3),
+  [Lane_Classification_Type.INTERSECTION]: { r: 139 / 255, g: 92 / 255, b: 246 / 255, a: 0.5 },
   [Lane_Classification_Type.NONDRIVING]: { r: 1, g: 111 / 255, b: 91 / 255, a: 0.5 },
 };
 

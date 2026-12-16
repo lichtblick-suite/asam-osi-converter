@@ -6,7 +6,8 @@ import {
   LaneBoundary_Classification_Type,
   type GroundTruth,
 } from "@lichtblick/asam-osi-types";
-import { DeepRequired } from "ts-essentials";
+
+import { LANE_TYPE } from "@/config/constants";
 
 jest.mock("@features/trafficlights", () => ({
   buildTrafficLightEntity: jest.fn(() => undefined),
@@ -37,22 +38,28 @@ function makeBoundary(id: number, xOffset: number) {
       { position: { x: xOffset, y: 1, z: 0 }, width: 0.2, height: 0 },
     ],
     classification: {
-      type: { value: LaneBoundary_Classification_Type.SOLID_LINE },
+      type: LaneBoundary_Classification_Type.SOLID_LINE,
       color: LaneBoundary_Classification_Color.WHITE,
     },
   };
 }
 
-function makeLane(id: number, leftBoundaryIds: number[], rightBoundaryIds: number[]) {
+function makeLane(
+  id: number,
+  leftBoundaryIds: number[],
+  rightBoundaryIds: number[],
+  freeBoundaryIds: number[] = [],
+) {
   return {
     id: { value: id },
     classification: {
-      type: { value: Lane_Classification_Type.DRIVING },
+      type: Lane_Classification_Type.DRIVING,
       is_host_vehicle_lane: false,
       centerline_is_driving_direction: true,
       centerline: [],
       left_lane_boundary_id: leftBoundaryIds.map((v) => ({ value: v })),
       right_lane_boundary_id: rightBoundaryIds.map((v) => ({ value: v })),
+      free_lane_boundary_id: freeBoundaryIds.map((v) => ({ value: v })),
       lane_pairing: [],
       left_adjacent_lane_id: [],
       right_adjacent_lane_id: [],
@@ -77,7 +84,7 @@ function createMessage(
     logical_lane: [],
     lane_boundary: boundaries,
     lane: lanes,
-  } as unknown as DeepRequired<GroundTruth>;
+  };
 }
 
 const panelSettings = {
@@ -91,11 +98,72 @@ const panelSettings = {
   defaultModelPath: "",
 };
 
-const event = { topicConfig: panelSettings } as any;
+const event: Parameters<typeof convertGroundTruthToSceneUpdate>[2] = {
+  topic: "/ground_truth",
+  schemaName: "osi3.GroundTruth",
+  receiveTime: { sec: 1, nsec: 0 },
+  message: createMessage([], []),
+  sizeInBytes: 0,
+  topicConfig: panelSettings,
+};
 
 describe("Lane boundary lookup optimization", () => {
   beforeEach(() => {
     mockedBuildLaneEntity.mockClear();
+  });
+
+  it("resolves free boundaries and skips missing references", () => {
+    const b1 = makeBoundary(1, 0);
+    const b2 = makeBoundary(2, 20);
+    const lane = makeLane(100, [], [], [2, 999, 1]);
+
+    convertGroundTruthToSceneUpdate(
+      createGroundTruthContext(),
+      createMessage([lane], [b1, b2]),
+      event,
+    );
+
+    expect(mockedBuildLaneEntity.mock.calls[0]?.[5]).toEqual([b2, b1]);
+  });
+
+  it("renders all free boundaries as one lane triangle list", () => {
+    const actual = jest.requireActual<typeof import("@features/lanes")>("@features/lanes");
+    mockedBuildLaneEntity.mockImplementationOnce(actual.buildLaneEntity);
+    const lane = makeLane(100, [], [], [1, 2]);
+    lane.classification.type = Lane_Classification_Type.INTERSECTION;
+
+    const result = convertGroundTruthToSceneUpdate(
+      createGroundTruthContext(),
+      createMessage([lane], [makeBoundary(1, 0), makeBoundary(2, 20)]),
+      event,
+    );
+    const entity = result.entities?.find((e) => e?.id === "lane_100");
+    const triangles = entity?.triangles?.filter((t) => (t?.points?.length ?? 0) > 0);
+
+    expect(triangles).toHaveLength(1);
+    expect(triangles?.[0]?.points?.length).toBeGreaterThan(0);
+    expect(triangles?.[0]?.colors?.some((c) => c?.a === 0)).toBe(true);
+    expect(triangles?.[0]?.colors?.some((c) => (c?.a ?? 0) > 0)).toBe(true);
+    expect(triangles?.[0]?.color).toEqual({
+      ...LANE_TYPE[Lane_Classification_Type.INTERSECTION],
+      a: 0.35,
+    });
+    const xs = triangles?.[0]?.points?.map((p) => p?.x ?? NaN) ?? [];
+    expect(Math.min(...xs)).toBeCloseTo(-0.45);
+    expect(Math.max(...xs)).toBeCloseTo(20.45);
+    expect(entity?.metadata).toContainEqual({ key: "free_lane_boundary_ids", value: "1, 2" });
+  });
+
+  it.each([false, true])("shows empty free boundary metadata when IDs are absent: %s", (absent) => {
+    const actual = jest.requireActual<typeof import("@features/lanes")>("@features/lanes");
+    mockedBuildLaneEntity.mockImplementationOnce(actual.buildLaneEntity);
+    const msg = createMessage([makeLane(100, [], [])], []);
+    if (absent) {
+      delete msg.lane?.[0]?.classification?.free_lane_boundary_id;
+    }
+    const result = convertGroundTruthToSceneUpdate(createGroundTruthContext(), msg, event);
+    const entity = result.entities?.find((e) => e?.id === "lane_100");
+    expect(entity?.metadata).toContainEqual({ key: "free_lane_boundary_ids", value: "" });
   });
 
   it("resolves correct left and right boundaries for each lane", () => {
