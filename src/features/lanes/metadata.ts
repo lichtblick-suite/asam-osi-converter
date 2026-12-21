@@ -28,6 +28,15 @@ export function buildLaneMetadata(lane: DeepRequired<Lane>): KeyValuePair[] {
       value: lane.classification.right_lane_boundary_id.map((id) => id.value).join(", "),
     },
     {
+      key: "free_lane_boundary_ids",
+      value: (Array.isArray(lane.classification.free_lane_boundary_id)
+        ? lane.classification.free_lane_boundary_id
+        : []
+      )
+        .map((id) => id.value)
+        .join(", "),
+    },
+    {
       key: "left_adjacent_lane_id",
       value: lane.classification.left_adjacent_lane_id.map((id) => id.value).join(", "),
     },

@@ -57,6 +57,7 @@ export function pointListToTriangleListPrimitive(
   let previousBottomRight2: Point3 | undefined;
   let previousTopLeft2: Point3 | undefined;
   let previousTopRight2: Point3 | undefined;
+  const normal = { x: 0, y: 0, z: 0 };
 
   // Add vertices and colors for each lane boundary section between the current and next boundary point
   for (let i = 0; i < points.length - 1; i++) {
@@ -91,9 +92,7 @@ export function pointListToTriangleListPrimitive(
     // Calculate the normal vector of the lane boundary
     const dx = p2.x - p1.x;
     const dy = p2.y - p1.y;
-    const dz = p2.z - p1.z;
-    const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    if (distance === 0) {
+    if (samePosition(p1, p2)) {
       continue;
     }
 
@@ -106,8 +105,8 @@ export function pointListToTriangleListPrimitive(
       }
     }
 
-    const nx = dy / distance;
-    const ny = -dx / distance;
+    updateMarkerNormal(normal, dx, dy, points, i);
+    const { x: nx, y: ny } = normal;
 
     // Calculate top and bottom vertices for first boundary point of the lane boundary section
     let bottomLeft1 = undefined;
@@ -358,65 +357,289 @@ function appendArrowVerticesAndColors(
   }
 }
 
-function add(a: number, b: number): number {
-  return a + b;
-}
-
-function subtract(a: number, b: number): number {
-  return a - b;
-}
-
-/**
- * Creates an offset line from the original boundary line by applying a specified operation (add or subtract) and offset.
- * To calculate the offset a normal vector perpendicular to the line orientation is used.
- * This function generates a new list of points that are offset from the original boundary line.
- *
- * @param originalBoundaryLine - An array of LaneBoundaryPoint objects representing the original boundary line.
- * @param operation - The passed function is used to calculate the normal vector perpendicular to the line orientation. ('add' is used for offset to the left, 'subtract' for offset to the right)
- * @param offset - Optional offset distance to be applied to the original boundary line. If not given, half of the width of each boundary point is used.
- * @returns An array of Point3 objects representing the offset boundary line.
- */
-function createOffsetLine(
-  originalBoundaryLine: MarkerPoint[],
-  operation: (a: number, b: number) => number,
-  offset?: number,
-): Point3[] {
-  const offsetBoundaryLine: Point3[] = [];
-  let nx: number | undefined;
-  let ny: number | undefined;
-  let offsetValue: number;
-  for (let i = 0; i < originalBoundaryLine.length; i++) {
-    if (offset == undefined) {
-      offsetValue = originalBoundaryLine[i]!.width / 2;
-    } else {
-      offsetValue = offset;
+function updateMarkerNormal(
+  normal: Vector3,
+  deltaX: number,
+  deltaY: number,
+  points: MarkerPoint[],
+  index: number,
+): void {
+  let dx = deltaX;
+  let dy = deltaY;
+  if (dx === 0 && dy === 0) {
+    if (normal.x !== 0 || normal.y !== 0) {
+      return;
     }
-    const p1 = originalBoundaryLine[i]!.position;
-    if (i < originalBoundaryLine.length - 1) {
-      const p2 = originalBoundaryLine[i + 1]!.position;
-      const dx = p2.x - p1.x;
-      const dy = p2.y - p1.y;
-      const dz = p2.z - p1.z;
-      const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (distance === 0) {
-        // two identical boundary points; add point without offset (should not happen because duplicates are removed beforehand)
-        offsetBoundaryLine.push(originalBoundaryLine[i]!.position);
+    const start = points[index]!.position;
+    const next = points.find(({ position }) => position.x !== start.x || position.y !== start.y);
+    if (next == undefined) {
+      normal.y = -1;
+      return;
+    }
+    dx = next.position.x - start.x;
+    dy = next.position.y - start.y;
+  }
+  const length = Math.hypot(dx, dy, 0);
+  normal.x = dy / length;
+  normal.y = -dx / length;
+}
+
+function unitVector(v: Vector3): Vector3 {
+  const length = Math.hypot(v.x, v.y, v.z);
+  return length === 0 ? v : { x: v.x / length, y: v.y / length, z: v.z / length };
+}
+
+function difference(a: Vector3, b: Vector3): Vector3 {
+  return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
+}
+
+function dot(a: Vector3, b: Vector3): number {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+function crossProduct(a: Vector3, b: Vector3): Vector3 {
+  return { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x };
+}
+
+function samePosition(point: Point3, other: Point3 | undefined): boolean {
+  return point.x === other?.x && point.y === other.y && point.z === other.z;
+}
+
+function appendFreeBoundaryGlow(
+  boundary: MarkerPoint[],
+  color: Color,
+  fadeWidth: number,
+  vertices: Point3[],
+  colors: Color[],
+): void {
+  const markerDirection = { x: 0, y: 0, z: 0 };
+  const surfaces: Vector3[] = [];
+  const right: Point3[] = [];
+  const left: Point3[] = [];
+  const appendSides = ({ position, width }: MarkerPoint) => {
+    const dx = (markerDirection.x * width) / 2;
+    const dy = (markerDirection.y * width) / 2;
+    right.push({ x: position.x + dx, y: position.y + dy, z: position.z });
+    left.push({ x: position.x - dx, y: position.y - dy, z: position.z });
+  };
+  for (let i = 0; i < boundary.length - 1; i++) {
+    const start = boundary[i]!;
+    const end = boundary[i + 1]!;
+    if (samePosition(start.position, end.position)) {
+      continue;
+    }
+    const tangent = difference(end.position, start.position);
+    updateMarkerNormal(markerDirection, tangent.x, tangent.y, boundary, i);
+    surfaces.push(unitVector(crossProduct(markerDirection, tangent)));
+    // Like the marker, reuse the previous end edge after the first visible segment.
+    if (right.length === 0) {
+      appendSides(start);
+    }
+    appendSides(end);
+  }
+  if (right.length === 0) {
+    return;
+  }
+  const first = boundary[0]!;
+  const closed = samePosition(first.position, boundary[boundary.length - 1]!.position);
+  const closeContour = (contour: Point3[]): { points: Point3[]; capCenter: Point3 | undefined } => {
+    const start = contour[0]!;
+    const end = contour[contour.length - 1]!;
+    if (samePosition(start, end)) {
+      return { points: contour.slice(0, -1), capCenter: undefined };
+    }
+    const next = contour[1]!;
+    const previous = contour[contour.length - 2]!;
+    const dx = next.x - start.x;
+    const dy = next.y - start.y;
+    const closingDx = end.x - previous.x;
+    const closingDy = end.y - previous.y;
+    const cross = dx * closingDy - dy * closingDx;
+    if (Math.abs(cross) > 1e-12) {
+      const offsetX = previous.x - start.x;
+      const offsetY = previous.y - start.y;
+      const t = (offsetX * closingDy - offsetY * closingDx) / cross;
+      const u = (offsetX * dy - offsetY * dx) / cross;
+      if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+        return {
+          points: [
+            { x: start.x + t * dx, y: start.y + t * dy, z: start.z + t * (next.z - start.z) },
+            ...contour.slice(1, -1),
+          ],
+          capCenter: undefined,
+        };
+      }
+    }
+    return { points: [...contour, first.position], capCenter: first.position };
+  };
+  const contours = closed
+    ? [closeContour(right), closeContour(left)]
+    : [{ points: [...right, ...left.reverse()], capCenter: undefined }];
+  if (closed) {
+    contours[1]!.points.reverse();
+  }
+  const transparent = { ...color, a: 0 };
+  type GlowVertex = { position: Point3; fade: number };
+  const appendPolygon = (polygon: GlowVertex[]) => {
+    for (let j = 1; j < polygon.length - 1; j++) {
+      for (const vertex of [polygon[0]!, polygon[j]!, polygon[j + 1]!]) {
+        vertices.push(vertex.position);
+        if (vertex.fade === 0 || vertex.fade === 1) {
+          colors.push(vertex.fade === 0 ? color : transparent);
+        } else {
+          colors.push({ ...color, a: color.a * (1 - vertex.fade) });
+        }
+      }
+    }
+  };
+  const clipAtJoin = (polygon: GlowVertex[], corner: Point3, normal: Vector3): GlowVertex[] => {
+    if (Math.hypot(normal.x, normal.y, normal.z) < 1e-12) {
+      return polygon;
+    }
+    const clipped: GlowVertex[] = [];
+    const distance = ({ position }: GlowVertex) => dot(difference(position, corner), normal);
+    let previous = polygon[polygon.length - 1];
+    if (previous == undefined) {
+      return clipped;
+    }
+    let previousDistance = distance(previous);
+    for (const current of polygon) {
+      const currentDistance = distance(current);
+      if (previousDistance >= 0 !== currentDistance >= 0) {
+        const t = previousDistance / (previousDistance - currentDistance);
+        clipped.push({
+          position: {
+            x: previous.position.x + t * (current.position.x - previous.position.x),
+            y: previous.position.y + t * (current.position.y - previous.position.y),
+            z: previous.position.z + t * (current.position.z - previous.position.z),
+          },
+          fade: previous.fade + t * (current.fade - previous.fade),
+        });
+      }
+      if (currentDistance >= 0) {
+        clipped.push(current);
+      }
+      previous = current;
+      previousDistance = currentDistance;
+    }
+    return clipped;
+  };
+  for (const [side, { points: rawContour, capCenter }] of contours.entries()) {
+    const contour: Point3[] = [];
+    const samples: number[] = [];
+    for (let i = 0; i < rawContour.length; i++) {
+      const point = rawContour[i]!;
+      if (samePosition(point, rawContour[i - 1])) {
         continue;
       }
-      nx = dy / distance;
-      ny = -dx / distance;
+      // The left side runs backwards. A synthetic closing cap belongs to the first sample.
+      const reversed = side === 1 || i >= right.length;
+      samples.push(point === capCenter ? 0 : reversed ? rawContour.length - 1 - i : i);
+      contour.push(point);
     }
-
-    if (nx != undefined && ny != undefined) {
-      const offsetPoint: Point3 = {
-        x: operation(p1.x, nx * offsetValue),
-        y: operation(p1.y, ny * offsetValue),
-        z: p1.z, // Normal vector is perpendicular to the z-axis as OSI does not define any orientation of the lane boundary width/height
-      };
-      offsetBoundaryLine.push(offsetPoint);
+    if (contour.length < 2) {
+      continue;
+    }
+    const firstPoint = contour[0]!;
+    const lastPoint = contour[contour.length - 1]!;
+    if (samePosition(firstPoint, lastPoint)) {
+      contour.pop();
+    }
+    // Each contour edge fades outwards in its marker segment's plane.
+    const tangents = contour.map((point, i) =>
+      unitVector(difference(contour[(i + 1) % contour.length]!, point)),
+    );
+    const edgeNormals = tangents.map((tangent, i) => {
+      const start = samples[i]!;
+      const end = samples[(i + 1) % contour.length]!;
+      // The closing edge wraps back to the first sample. End caps use the adjacent segment.
+      const segment =
+        closed && Math.abs(start - end) > 1 ? surfaces.length - 1 : Math.max(start, end) - 1;
+      return unitVector(crossProduct(tangent, surfaces[Math.max(0, segment)]!));
+    });
+    const capIndex = capCenter == undefined ? -1 : contour.indexOf(capCenter);
+    const outer = contour.map((point, i) => {
+      const previousIndex = (i + contour.length - 1) % contour.length;
+      const incoming = edgeNormals[previousIndex]!;
+      const outgoing = edgeNormals[i]!;
+      const turn = Math.atan2(dot(tangents[previousIndex]!, outgoing), dot(incoming, outgoing));
+      const offset = (direction: Vector3) => ({
+        x: point.x + direction.x * fadeWidth,
+        y: point.y + direction.y * fadeWidth,
+        z: point.z + direction.z * fadeWidth,
+      });
+      const before = offset(incoming);
+      const after = offset(outgoing);
+      if (turn > 0) {
+        const steps = Math.ceil(turn / (Math.PI / 4));
+        let previous = before;
+        for (let step = 1; step <= steps; step++) {
+          const t = step / steps;
+          const next =
+            step === steps
+              ? after
+              : offset(
+                  unitVector({
+                    x: incoming.x * (1 - t) + outgoing.x * t,
+                    y: incoming.y * (1 - t) + outgoing.y * t,
+                    z: incoming.z * (1 - t) + outgoing.z * t,
+                  }),
+                );
+          if (capCenter == undefined || capIndex < 0) {
+            vertices.push(point, previous, next);
+            colors.push(color, transparent, transparent);
+            previous = next;
+            continue;
+          }
+          let polygon: GlowVertex[] = [
+            { position: point, fade: 0 },
+            { position: previous, fade: 1 },
+            { position: next, fade: 1 },
+          ];
+          const incomingCap = edgeNormals[(capIndex + contour.length - 1) % contour.length]!;
+          const outgoingCap = edgeNormals[capIndex]!;
+          if (i === (capIndex + 1) % contour.length) {
+            polygon = clipAtJoin(polygon, capCenter, difference(incomingCap, outgoingCap));
+          } else if (i === (capIndex + contour.length - 1) % contour.length) {
+            polygon = clipAtJoin(polygon, capCenter, difference(outgoingCap, incomingCap));
+          }
+          appendPolygon(polygon);
+          previous = next;
+        }
+      }
+      return { incoming: before, outgoing: after, turn };
+    });
+    for (let i = 0; i < contour.length; i++) {
+      const normal = edgeNormals[i]!;
+      if (normal.x === 0 && normal.y === 0 && normal.z === 0) {
+        continue;
+      }
+      const next = (i + 1) % contour.length;
+      if (outer[i]!.turn >= 0 && outer[next]!.turn >= 0) {
+        const start = contour[i]!;
+        const end = contour[next]!;
+        const farEnd = outer[next]!.incoming;
+        vertices.push(start, end, farEnd, start, farEnd, outer[i]!.outgoing);
+        colors.push(color, color, transparent, color, transparent, transparent);
+        continue;
+      }
+      let polygon: GlowVertex[] = [
+        { position: contour[i]!, fade: 0 },
+        { position: contour[next]!, fade: 0 },
+        { position: outer[next]!.incoming, fade: 1 },
+        { position: outer[i]!.outgoing, fade: 1 },
+      ];
+      if (outer[i]!.turn < 0) {
+        const previous = edgeNormals[(i + contour.length - 1) % contour.length]!;
+        polygon = clipAtJoin(polygon, contour[i]!, difference(previous, normal));
+      }
+      if (outer[next]!.turn < 0) {
+        const following = edgeNormals[next]!;
+        polygon = clipAtJoin(polygon, contour[next]!, difference(following, normal));
+      }
+      appendPolygon(polygon);
     }
   }
-  return offsetBoundaryLine;
 }
 
 export function laneToTriangleListPrimitive(
@@ -424,15 +647,15 @@ export function laneToTriangleListPrimitive(
   rightLaneBoundaries: MarkerPoint[][],
   color: Color,
   laneWidth: number,
+  freeLaneBoundaries: MarkerPoint[][] = [],
+  freeLaneWidth = laneWidth,
 ): TriangleListPrimitive {
   try {
     const vertices: Point3[] = [];
     const colors: Color[] = [];
 
-    const appendLaneSideTriangles = (
-      boundaries: MarkerPoint[][],
-      operation: (a: number, b: number) => number,
-    ) => {
+    const transparent = { ...color, a: 0 };
+    const appendLaneSideTriangles = (boundaries: MarkerPoint[][], side: 1 | -1) => {
       for (const boundary of boundaries) {
         // De-duplicate within each segment only. Do not merge segments, as
         // that can introduce long artificial jump edges between boundaries.
@@ -455,38 +678,56 @@ export function laneToTriangleListPrimitive(
           continue;
         }
 
-        const boundaryEdge = createOffsetLine(deduplicatedBoundary, operation);
-        const offsetBoundary = createOffsetLine(deduplicatedBoundary, operation, laneWidth);
-        if (boundaryEdge.length !== offsetBoundary.length) {
-          throw new Error(
-            "The length of offset point list does not equal the length of boundary point list",
-          );
-        }
+        const normal = { x: 0, y: 0, z: 0 };
+        let previousEdge: Point3 | undefined;
+        let previousFade: Point3 | undefined;
+        for (let i = 0; i < deduplicatedBoundary.length; i++) {
+          const { position, width } = deduplicatedBoundary[i]!;
+          const incomingX = normal.x;
+          const incomingY = normal.y;
+          const next = deduplicatedBoundary[i + 1]?.position;
+          if (next != undefined) {
+            updateMarkerNormal(
+              normal,
+              next.x - position.x,
+              next.y - position.y,
+              deduplicatedBoundary,
+              i,
+            );
+          }
 
-        for (let i = 0; i < boundaryEdge.length - 1; i++) {
-          const p1 = boundaryEdge[i]!;
-          const p2 = boundaryEdge[i + 1]!;
-          const op1 = offsetBoundary[i]!;
-          const op2 = offsetBoundary[i + 1]!;
+          // The marker shares the incoming segment's end edge at each join.
+          const nx = i === 0 ? normal.x : incomingX;
+          const ny = i === 0 ? normal.y : incomingY;
+          const edge = {
+            x: position.x + (side * nx * width) / 2,
+            y: position.y + (side * ny * width) / 2,
+            z: position.z,
+          };
 
-          vertices.push(p1);
-          colors.push(color);
-          vertices.push(p2);
-          colors.push(color);
-          vertices.push(op1);
-          colors.push({ r: color.r, g: color.g, b: color.b, a: 0 }); // create transparency gradient towards the offset line
-          vertices.push(p2);
-          colors.push(color);
-          vertices.push(op1);
-          colors.push({ r: color.r, g: color.g, b: color.b, a: 0 });
-          vertices.push(op2);
-          colors.push({ r: color.r, g: color.g, b: color.b, a: 0 });
+          // Intersect the two offset lines, limiting the miter to twice the fade width.
+          const cosine = nx * normal.x + ny * normal.y;
+          const scale = (side * laneWidth) / Math.max(0.5, 1 + cosine);
+          const fade = {
+            x: position.x + (nx + normal.x) * scale,
+            y: position.y + (ny + normal.y) * scale,
+            z: position.z,
+          };
+          if (previousEdge != undefined && previousFade != undefined) {
+            vertices.push(previousEdge, edge, previousFade, edge, previousFade, fade);
+            colors.push(color, color, transparent, color, transparent, transparent);
+          }
+          previousEdge = edge;
+          previousFade = fade;
         }
       }
     };
 
-    appendLaneSideTriangles(leftLaneBoundaries, add);
-    appendLaneSideTriangles(rightLaneBoundaries, subtract);
+    appendLaneSideTriangles(leftLaneBoundaries, 1);
+    appendLaneSideTriangles(rightLaneBoundaries, -1);
+    for (const boundary of freeLaneBoundaries) {
+      appendFreeBoundaryGlow(boundary, color, freeLaneWidth, vertices, colors);
+    }
 
     return {
       pose: {
