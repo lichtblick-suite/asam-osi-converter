@@ -151,15 +151,16 @@ function buildEgoVehicleRearAxleFrameTransform(
   osiGroundTruth: DeepRequired<GroundTruth>,
   hostObject: DeepRequiredMovingObject,
 ): FrameTransform {
+  const bbcenterToRear = (hostObject as MovingObject).vehicle_attributes?.bbcenter_to_rear;
   // OSI tree: BB_CENTER (parent) -> REAR_AXLE (child) with a pure translation in body frame
   return {
     timestamp: osiTimestampToTime(osiGroundTruth.timestamp),
     parent_frame_id: OSI_EGO_VEHICLE_BB_CENTER_FRAME,
     child_frame_id: OSI_EGO_VEHICLE_REAR_AXLE_FRAME,
     translation: {
-      x: hostObject.vehicle_attributes.bbcenter_to_rear.x,
-      y: hostObject.vehicle_attributes.bbcenter_to_rear.y,
-      z: hostObject.vehicle_attributes.bbcenter_to_rear.z,
+      x: bbcenterToRear?.x ?? 0,
+      y: bbcenterToRear?.y ?? 0,
+      z: bbcenterToRear?.z ?? 0,
     },
     rotation: eulerToQuaternion(0, 0, 0),
   };

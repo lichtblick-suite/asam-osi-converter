@@ -50,7 +50,9 @@ export function getDeletedEntities<T extends { id: { value: number } }>(
   entityPrefix: string,
   timestamp: Time,
 ): PartialSceneEntity[] {
-  const currentIds = new Set(osiEntities.map((entity) => entity.id.value));
+  const currentIds = new Set(
+    osiEntities.map((entity) => (entity.id as { value?: number } | undefined)?.value ?? 0),
+  );
   const deletedIds = Array.from(previousFrameIds).filter((id) => !currentIds.has(id));
   previousFrameIds.clear();
   currentIds.forEach((id) => previousFrameIds.add(id));
@@ -96,7 +98,9 @@ export function getCategoryDeletions<T extends { id: { value: number } }>(
   }
 
   const idsToDelete = new Set<number>(previousFrameIds);
-  osiEntities.forEach((entity) => idsToDelete.add(entity.id.value));
+  osiEntities.forEach((entity) =>
+    idsToDelete.add((entity.id as { value?: number } | undefined)?.value ?? 0),
+  );
   previousFrameIds.clear();
   return Array.from(idsToDelete).map((id) => ({
     id: generateSceneEntityId(entityPrefix, id),

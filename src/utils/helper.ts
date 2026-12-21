@@ -69,9 +69,9 @@ export function convertPathToFileUrl(inputPath: string): string {
   return "";
 }
 
-export function osiTimestampToTime(time: Timestamp | DeepRequired<Timestamp> | undefined): Time {
+export function osiTimestampToTime(time: Timestamp | DeepRequired<Timestamp>): Time {
   return {
-    sec: time?.seconds ?? 0,
-    nsec: time?.nanos ?? 0,
+    sec: time.seconds ?? 0,
+    nsec: time.nanos ?? 0,
   };
 }
