@@ -1,5 +1,5 @@
 import { FrameTransform, FrameTransforms } from "@foxglove/schemas";
-import { GroundTruth } from "@lichtblick/asam-osi-types";
+import { GroundTruth, MovingObject } from "@lichtblick/asam-osi-types";
 import { MessageConverterAlert, MessageConverterContext, VariableValue } from "@lichtblick/suite";
 import { osiTimestampToTime } from "@utils/helper";
 import { eulerToQuaternion } from "@utils/math";
@@ -128,20 +128,21 @@ function buildEgoVehicleBBCenterFrameTransform(
   osiGroundTruth: DeepRequired<GroundTruth>,
   hostObject: DeepRequiredMovingObject,
 ): FrameTransform {
+  const base = (hostObject as MovingObject).base;
   // Pose of EGO BB-CENTER in GLOBAL (parent -> child)
   return {
     timestamp: osiTimestampToTime(osiGroundTruth.timestamp),
     parent_frame_id: OSI_GLOBAL_FRAME,
     child_frame_id: OSI_EGO_VEHICLE_BB_CENTER_FRAME,
     translation: {
-      x: hostObject.base.position.x,
-      y: hostObject.base.position.y,
-      z: hostObject.base.position.z,
+      x: base?.position?.x ?? 0,
+      y: base?.position?.y ?? 0,
+      z: base?.position?.z ?? 0,
     },
     rotation: eulerToQuaternion(
-      hostObject.base.orientation.roll,
-      hostObject.base.orientation.pitch,
-      hostObject.base.orientation.yaw,
+      base?.orientation?.roll ?? 0,
+      base?.orientation?.pitch ?? 0,
+      base?.orientation?.yaw ?? 0,
     ),
   };
 }

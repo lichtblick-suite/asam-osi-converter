@@ -96,19 +96,20 @@ export function buildAxisArrow(
   head_diameter: number,
   scale: number,
 ): ArrowPrimitive {
+  const base = (osiObject as StationaryObject | MovingObject | TrafficLight | RoadMarking).base;
   const baseOrientation = eulerToQuaternion(
-    osiObject.base.orientation.roll,
-    osiObject.base.orientation.pitch,
-    osiObject.base.orientation.yaw,
+    base?.orientation?.roll ?? 0,
+    base?.orientation?.pitch ?? 0,
+    base?.orientation?.yaw ?? 0,
   );
   const localAxisOrientation = eulerToQuaternion(orientation.x, orientation.y, orientation.z);
   const globalAxisOrientation = quaternionMultiplication(baseOrientation, localAxisOrientation);
   return {
     pose: {
       position: {
-        x: osiObject.base.position.x,
-        y: osiObject.base.position.y,
-        z: osiObject.base.position.z,
+        x: base?.position?.x ?? 0,
+        y: base?.position?.y ?? 0,
+        z: base?.position?.z ?? 0,
       },
       orientation: globalAxisOrientation,
     },

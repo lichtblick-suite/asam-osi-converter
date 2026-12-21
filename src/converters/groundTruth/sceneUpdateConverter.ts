@@ -8,7 +8,7 @@ import { buildTrafficLightEntity } from "@features/trafficlights";
 import { buildTrafficLightMetadata } from "@features/trafficlights/metadata";
 import { buildTrafficSignEntity } from "@features/trafficsigns";
 import { ModelPrimitive, SceneUpdate } from "@foxglove/schemas";
-import { GroundTruth } from "@lichtblick/asam-osi-types";
+import { GroundTruth, MovingObject } from "@lichtblick/asam-osi-types";
 import {
   Immutable,
   Time,
@@ -81,13 +81,12 @@ function buildSceneEntities(
   const movingObjectSceneEntities = osiGroundTruth.moving_object.map((obj) => {
     let entity;
 
-    const modelPathKey = panelSettings?.defaultModelPath + obj.model_reference;
-    if (
-      !modelCache.has(modelPathKey) &&
-      obj.model_reference.length !== 0 &&
-      convertPathToFileUrl(modelPathKey)
-    ) {
-      modelCache.set(modelPathKey, createModelPrimitive(obj, modelPathKey));
+    const modelReference = (obj as MovingObject).model_reference;
+    if (modelReference != undefined && modelReference.length !== 0) {
+      const modelPathKey = (panelSettings?.defaultModelPath ?? "") + modelReference;
+      if (!modelCache.has(modelPathKey) && convertPathToFileUrl(modelPathKey)) {
+        modelCache.set(modelPathKey, createModelPrimitive(obj, modelPathKey));
+      }
     }
 
     if (hostVehicleId != undefined && obj.id.value === hostVehicleId) {
@@ -264,6 +263,37 @@ function buildSceneEntities(
   };
 }
 
+function normalizeGroundTruthArrays(osiGroundTruth: GroundTruth): GroundTruth {
+  if (
+    osiGroundTruth.moving_object != undefined &&
+    osiGroundTruth.stationary_object != undefined &&
+    osiGroundTruth.traffic_sign != undefined &&
+    osiGroundTruth.traffic_light != undefined &&
+    osiGroundTruth.road_marking != undefined &&
+    osiGroundTruth.lane_boundary != undefined &&
+    osiGroundTruth.logical_lane_boundary != undefined &&
+    osiGroundTruth.lane != undefined &&
+    osiGroundTruth.logical_lane != undefined &&
+    osiGroundTruth.reference_line != undefined
+  ) {
+    return osiGroundTruth;
+  }
+
+  return {
+    ...osiGroundTruth,
+    moving_object: osiGroundTruth.moving_object ?? [],
+    stationary_object: osiGroundTruth.stationary_object ?? [],
+    traffic_sign: osiGroundTruth.traffic_sign ?? [],
+    traffic_light: osiGroundTruth.traffic_light ?? [],
+    road_marking: osiGroundTruth.road_marking ?? [],
+    lane_boundary: osiGroundTruth.lane_boundary ?? [],
+    logical_lane_boundary: osiGroundTruth.logical_lane_boundary ?? [],
+    lane: osiGroundTruth.lane ?? [],
+    logical_lane: osiGroundTruth.logical_lane ?? [],
+    reference_line: osiGroundTruth.reference_line ?? [],
+  };
+}
+
 export function convertGroundTruthToSceneUpdate(
   ctx: GroundTruthContext,
   osiGroundTruth: GroundTruth,
@@ -274,7 +304,7 @@ export function convertGroundTruthToSceneUpdate(
   const { laneBoundaryCache, laneCache, logicalLaneBoundaryCache, logicalLaneCache, modelCache } =
     ctx;
 
-  const osiGroundTruthReq = osiGroundTruth as DeepRequired<GroundTruth>;
+  const osiGroundTruthReq = normalizeGroundTruthArrays(osiGroundTruth) as DeepRequired<GroundTruth>;
   const timestamp = osiTimestampToTime(osiGroundTruthReq.timestamp);
   const gtHostVehicleId = osiGroundTruth.host_vehicle_id?.value;
   const usingHostVehicleIdFallback =

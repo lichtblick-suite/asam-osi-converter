@@ -52,16 +52,27 @@ export function buildMovingObjectEntity(
   config: GroundTruthPanelSettings | undefined,
   modelCache: Map<string, ModelPrimitive>,
 ): PartialSceneEntity {
+  const rawObject = osiObject as MovingObject;
+  const posX = rawObject.base?.position?.x ?? 0;
+  const posY = rawObject.base?.position?.y ?? 0;
+  const posZ = rawObject.base?.position?.z ?? 0;
+  const roll = rawObject.base?.orientation?.roll ?? 0;
+  const pitch = rawObject.base?.orientation?.pitch ?? 0;
+  const yaw = rawObject.base?.orientation?.yaw ?? 0;
+  const width = rawObject.base?.dimension?.width ?? 0;
+  const length = rawObject.base?.dimension?.length ?? 0;
+  const height = rawObject.base?.dimension?.height ?? 0;
+
   const cube = objectToCubePrimitive(
-    osiObject.base.position.x,
-    osiObject.base.position.y,
-    osiObject.base.position.z,
-    osiObject.base.orientation.roll,
-    osiObject.base.orientation.pitch,
-    osiObject.base.orientation.yaw,
-    osiObject.base.dimension.width,
-    osiObject.base.dimension.length,
-    osiObject.base.dimension.height,
+    posX,
+    posY,
+    posZ,
+    roll,
+    pitch,
+    yaw,
+    width,
+    length,
+    height,
     color,
   );
 
@@ -106,22 +117,21 @@ export function buildMovingObjectEntity(
   }
 
   function getUpdatedModelPrimitives(): ModelPrimitive[] {
-    if (config != null && config.show3dModels) {
-      const model_path = config.defaultModelPath + osiObject.model_reference;
+    if (config?.show3dModels === true) {
+      const modelRef = rawObject.model_reference;
+      if (modelRef == undefined || modelRef.length === 0) {
+        return [];
+      }
+      const model_path = config.defaultModelPath + modelRef;
       const model_primitive = modelCache.get(model_path);
       if (model_primitive == undefined) {
         return [];
       }
 
-      model_primitive.pose.position.x = osiObject.base.position.x;
-      model_primitive.pose.position.y = osiObject.base.position.y;
-      model_primitive.pose.position.z =
-        osiObject.base.position.z - osiObject.base.dimension.height / 2;
-      model_primitive.pose.orientation = eulerToQuaternion(
-        osiObject.base.orientation.roll,
-        osiObject.base.orientation.pitch,
-        osiObject.base.orientation.yaw,
-      );
+      model_primitive.pose.position.x = posX;
+      model_primitive.pose.position.y = posY;
+      model_primitive.pose.position.z = posZ - height / 2;
+      model_primitive.pose.orientation = eulerToQuaternion(roll, pitch, yaw);
 
       return [model_primitive];
     }

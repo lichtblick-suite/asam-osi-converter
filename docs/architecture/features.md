@@ -25,6 +25,20 @@ Renders vehicles, pedestrians, and animals. The host vehicle is colored blue; ot
 
 Includes optional 3D model rendering (when `show3dModels` is enabled) and light state visualization for vehicles (brake lights, indicators).
 
+### Minimal OSI set
+
+For basic moving-object visualization (following a trajectory without additional kinematics or attributes), only the following fields are required on `GroundTruth`:
+
+- `timestamp` (`seconds`, `nanos` — unset zero-valued defaults are treated as `0` per ASAM OSI)
+- `moving_object[]`:
+  - `id.value`
+  - `base.dimension` (`length`, `width`, `height`)
+  - `base.position` (`x`, `y`, `z`)
+  - `base.orientation` (`roll`, `pitch`, `yaw`)
+  - `type` (`VEHICLE`, `PEDESTRIAN`, `ANIMAL`, `OTHER`, `UNKNOWN`)
+
+All other `MovingObject` fields (`velocity`, `acceleration`, `orientation_rate`, `model_reference`, `vehicle_attributes`, `vehicle_classification`, `moving_object_classification`) and other `GroundTruth` entity lists are optional enrichment fields and may be omitted. Setting `host_vehicle_id` additionally enables host-vehicle highlighting and `global` → `ego_vehicle_bb_center` frame transforms (with `bbcenter_to_rear` adding `ego_vehicle_rear_axle`).
+
 ## Stationary objects
 
 **Module:** `src/features/stationaryobjects/`

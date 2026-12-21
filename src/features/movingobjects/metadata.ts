@@ -32,13 +32,12 @@ export function buildMovingObjectMetadata(
     });
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-  if (moving_object.moving_object_classification?.assigned_lane_id.length > 0) {
+  const assignedLaneIds = (moving_object as MovingObject).moving_object_classification
+    ?.assigned_lane_id;
+  if (assignedLaneIds != undefined && assignedLaneIds.length > 0) {
     metadata.push({
       key: "assigned_lane_id",
-      value: moving_object.moving_object_classification.assigned_lane_id
-        .map((id) => id.value)
-        .join(","),
+      value: assignedLaneIds.map((id) => id.value).join(","),
     });
   }
 
