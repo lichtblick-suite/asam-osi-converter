@@ -17,12 +17,12 @@ global
 
 ## Frame names
 
-| Frame | Constant | Description |
-|-------|----------|-------------|
-| `global` | `OSI_GLOBAL_FRAME` | World coordinate system (root frame) |
-| `ego_vehicle_bb_center` | `OSI_EGO_VEHICLE_BB_CENTER_FRAME` | Center of the ego vehicle's bounding box |
-| `ego_vehicle_rear_axle` | `OSI_EGO_VEHICLE_REAR_AXLE_FRAME` | Rear axle position (translated from BB center) |
-| `virtual_mounting_position` | `OSI_SENSORDATA_VIRTUAL_MOUNTING_POSITION_FRAME` | Sensor mounting position (SensorData only) |
+| Frame                       | Constant                                         | Description                                    |
+| --------------------------- | ------------------------------------------------ | ---------------------------------------------- |
+| `global`                    | `OSI_GLOBAL_FRAME`                               | World coordinate system (root frame)           |
+| `ego_vehicle_bb_center`     | `OSI_EGO_VEHICLE_BB_CENTER_FRAME`                | Center of the ego vehicle's bounding box       |
+| `ego_vehicle_rear_axle`     | `OSI_EGO_VEHICLE_REAR_AXLE_FRAME`                | Rear axle position (translated from BB center) |
+| `virtual_mounting_position` | `OSI_SENSORDATA_VIRTUAL_MOUNTING_POSITION_FRAME` | Sensor mounting position (SensorData only)     |
 
 ## Transforms by message type
 
@@ -31,17 +31,19 @@ global
 Produces **1–2 transforms**:
 
 1. **Global → BB Center**: Uses `host_vehicle.base.position` and `host_vehicle.base.orientation`
-2. **BB Center → Rear Axle** *(conditional)*: Uses `host_vehicle.vehicle_attributes.bbcenter_to_rear` (pure translation in body frame). Only produced if `bbcenter_to_rear` is present.
+2. **BB Center → Rear Axle** _(conditional)_: Uses `host_vehicle.vehicle_attributes.bbcenter_to_rear` (pure translation in body frame). Only produced if `bbcenter_to_rear` is present.
 
 ### SensorData
 
-Produces **1 transform**:
+Produces **1–3 transforms**:
 
-- **Rear Axle → Virtual Mounting Position**: Uses `mounting_position.position` and `mounting_position.orientation`
+1. **Global → BB Center** _(when `sensor_view[].global_ground_truth` is present)_: Uses the first embedded `SensorView` entry carrying `global_ground_truth` and delegates to the GroundTruth host vehicle resolution (including `SensorView.host_vehicle_id` fallback and divergence warnings).
+2. **BB Center → Rear Axle** _(conditional)_: Produced from the embedded `global_ground_truth` host vehicle when `bbcenter_to_rear` is set.
+3. **Rear Axle → Virtual Mounting Position**: Uses `mounting_position.position` and `mounting_position.orientation`.
 
-:::warning[Incomplete SensorData support]
+:::info[Separate SensorView / GroundTruth topics]
 
-The SensorData converter does not produce the Global → BB Center and BB Center → Rear Axle transforms. This means the virtual mounting position frame has no parent chain back to global. See [issue #147](https://github.com/lichtblick-suite/asam-osi-converter/issues/147).
+Per ASAM OSI, `SensorData.sensor_view` is an optional reference copy. When it is omitted (for example when a sibling `GroundTruth` or `SensorView` topic already publishes the ego vehicle frames in the same recording), the SensorData converter emits only the **Rear Axle → Virtual Mounting Position** transform, which attaches directly to `ego_vehicle_rear_axle`.
 
 :::
 

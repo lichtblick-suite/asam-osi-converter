@@ -1,5 +1,8 @@
-import { convertGroundTruthToFrameTransforms } from "@converters";
-import { GroundTruth } from "@lichtblick/asam-osi-types";
+import {
+  convertGroundTruthToFrameTransforms,
+  convertSensorDataToFrameTransforms,
+} from "@converters";
+import { GroundTruth, SensorData } from "@lichtblick/asam-osi-types";
 import { MessageConverterContext } from "@lichtblick/suite";
 
 jest.mock("@features/trafficsigns", () => ({
@@ -182,5 +185,146 @@ describe("frameTransformConverter — host vehicle ID divergence", () => {
       expect.objectContaining({ severity: "warn" }),
       "groundtruth-frametransforms-host-vehicle-fallback-used",
     );
+  });
+});
+
+describe("frameTransformConverter — SensorData ego + mounting chain", () => {
+  const mountingPosition = {
+    position: { x: 2.0, y: 0.1, z: 1.2 },
+    orientation: { roll: 0, pitch: 0, yaw: 0 },
+  };
+
+  it("produces full 3-transform chain when sensor_view[0].global_ground_truth is present", () => {
+    const msg: SensorData = {
+      timestamp: { seconds: 1, nanos: 500_000_000 },
+      mounting_position: mountingPosition,
+      sensor_view: [
+        {
+          host_vehicle_id: { value: 42 },
+          global_ground_truth: minimalGroundTruth(),
+        },
+      ],
+    };
+    const { context, emitAlert } = mockContext();
+
+    const result = convertSensorDataToFrameTransforms(msg, undefined, undefined, context);
+
+    expect(emitAlert).not.toHaveBeenCalled();
+    expect(result.transforms).toHaveLength(3);
+
+    expect(result.transforms[0]).toMatchObject({
+      timestamp: { sec: 1, nsec: 0 },
+      parent_frame_id: "global",
+      child_frame_id: "ego_vehicle_bb_center",
+      translation: { x: 10, y: 20, z: 0.5 },
+    });
+    expect(result.transforms[1]).toMatchObject({
+      timestamp: { sec: 1, nsec: 0 },
+      parent_frame_id: "ego_vehicle_bb_center",
+      child_frame_id: "ego_vehicle_rear_axle",
+      translation: { x: -1.5, y: 0, z: 0 },
+    });
+    expect(result.transforms[2]).toMatchObject({
+      timestamp: { sec: 1, nsec: 500_000_000 },
+      parent_frame_id: "ego_vehicle_rear_axle",
+      child_frame_id: "virtual_mounting_position",
+      translation: { x: 2.0, y: 0.1, z: 1.2 },
+    });
+  });
+
+  it("falls back to SensorView.host_vehicle_id when embedded GroundTruth omits host_vehicle_id", () => {
+    const msg: SensorData = {
+      timestamp: baseTimestamp,
+      mounting_position: mountingPosition,
+      sensor_view: [
+        {
+          host_vehicle_id: { value: 42 },
+          global_ground_truth: minimalGroundTruth({ host_vehicle_id: undefined }),
+        },
+      ],
+    };
+    const { context, emitAlert } = mockContext();
+
+    const result = convertSensorDataToFrameTransforms(msg, undefined, undefined, context);
+
+    expect(result.transforms).toHaveLength(3);
+    expect(emitAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ severity: "warn" }),
+      "groundtruth-frametransforms-host-vehicle-fallback-used",
+    );
+  });
+
+  it("uses the first sensor_view entry that carries global_ground_truth", () => {
+    const msg: SensorData = {
+      timestamp: baseTimestamp,
+      mounting_position: mountingPosition,
+      sensor_view: [
+        { host_vehicle_id: { value: 99 } },
+        {
+          host_vehicle_id: { value: 42 },
+          global_ground_truth: minimalGroundTruth(),
+        },
+      ],
+    };
+
+    const result = convertSensorDataToFrameTransforms(msg);
+
+    expect(result.transforms).toHaveLength(3);
+    expect(result.transforms[0]!.translation).toEqual({ x: 10, y: 20, z: 0.5 });
+  });
+
+  it("emits only virtual_mounting_position without alerts when sensor_view is absent", () => {
+    const msg: SensorData = {
+      timestamp: baseTimestamp,
+      mounting_position: mountingPosition,
+    };
+    const { context, emitAlert } = mockContext();
+
+    const result = convertSensorDataToFrameTransforms(msg, undefined, undefined, context);
+
+    expect(emitAlert).not.toHaveBeenCalled();
+    expect(result.transforms).toHaveLength(1);
+    expect(result.transforms[0]).toMatchObject({
+      parent_frame_id: "ego_vehicle_rear_axle",
+      child_frame_id: "virtual_mounting_position",
+    });
+  });
+
+  it("still emits ego transforms and warns when mounting_position is missing", () => {
+    const msg: SensorData = {
+      timestamp: baseTimestamp,
+      sensor_view: [
+        {
+          host_vehicle_id: { value: 42 },
+          global_ground_truth: minimalGroundTruth(),
+        },
+      ],
+    };
+    const { context, emitAlert } = mockContext();
+
+    const result = convertSensorDataToFrameTransforms(msg, undefined, undefined, context);
+
+    expect(result.transforms).toHaveLength(2);
+    expect(result.transforms[0]!.child_frame_id).toBe("ego_vehicle_bb_center");
+    expect(result.transforms[1]!.child_frame_id).toBe("ego_vehicle_rear_axle");
+    expect(emitAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ severity: "warn" }),
+      "sensordata-frametransforms-missing-mounting-position",
+    );
+  });
+
+  it("defaults omitted position/orientation components on mounting_position to zero", () => {
+    const msg: SensorData = {
+      timestamp: baseTimestamp,
+      mounting_position: {},
+    };
+
+    const result = convertSensorDataToFrameTransforms(msg);
+
+    expect(result.transforms).toHaveLength(1);
+    expect(result.transforms[0]).toMatchObject({
+      translation: { x: 0, y: 0, z: 0 },
+      rotation: { x: 0, y: 0, z: 0, w: 1 },
+    });
   });
 });
