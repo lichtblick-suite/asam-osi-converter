@@ -10,30 +10,32 @@ import { DeepRequired } from "ts-essentials";
 export function buildMovingObjectMetadata(
   moving_object: DeepRequired<MovingObject>,
 ): KeyValuePair[] {
+  const rawObject = moving_object as MovingObject;
+  const objectType = rawObject.type ?? MovingObject_Type.UNKNOWN;
+
   // mandatory metadata
   const metadata: KeyValuePair[] = [
-    { key: "moving_object_type", value: MovingObject_Type[moving_object.type] },
+    { key: "moving_object_type", value: MovingObject_Type[objectType] },
   ];
 
   // optional metadata content
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-  if (moving_object.base.velocity != null) {
+  const velocity = rawObject.base?.velocity;
+  if (velocity != undefined) {
     metadata.push({
       key: "velocity",
-      value: `${moving_object.base.velocity.x}, ${moving_object.base.velocity.y}, ${moving_object.base.velocity.z}`,
+      value: `${String(velocity.x ?? 0)}, ${String(velocity.y ?? 0)}, ${String(velocity.z ?? 0)}`,
     });
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-  if (moving_object.base.acceleration != null) {
+  const acceleration = rawObject.base?.acceleration;
+  if (acceleration != undefined) {
     metadata.push({
       key: "acceleration",
-      value: `${moving_object.base.acceleration.x}, ${moving_object.base.acceleration.y}, ${moving_object.base.acceleration.z}`,
+      value: `${String(acceleration.x ?? 0)}, ${String(acceleration.y ?? 0)}, ${String(acceleration.z ?? 0)}`,
     });
   }
 
-  const assignedLaneIds = (moving_object as MovingObject).moving_object_classification
-    ?.assigned_lane_id;
+  const assignedLaneIds = rawObject.moving_object_classification?.assigned_lane_id;
   if (assignedLaneIds != undefined && assignedLaneIds.length > 0) {
     metadata.push({
       key: "assigned_lane_id",
@@ -41,24 +43,18 @@ export function buildMovingObjectMetadata(
     });
   }
 
-  if (
-    moving_object.type === MovingObject_Type.VEHICLE &&
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    moving_object.vehicle_classification != null
-  ) {
+  const vehicleType = rawObject.vehicle_classification?.type;
+  if (objectType === MovingObject_Type.VEHICLE && vehicleType != undefined) {
     metadata.push({
       key: "type",
-      value: MovingObject_VehicleClassification_Type[moving_object.vehicle_classification.type],
+      value: MovingObject_VehicleClassification_Type[vehicleType],
     });
   }
 
-  if (
-    moving_object.type === MovingObject_Type.VEHICLE &&
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    moving_object.vehicle_classification?.light_state != null
-  ) {
+  const lightState = rawObject.vehicle_classification?.light_state;
+  if (objectType === MovingObject_Type.VEHICLE && lightState != undefined) {
     metadata.push(
-      ...Object.entries(moving_object.vehicle_classification.light_state).map(([key, value]) => {
+      ...Object.entries(lightState).map(([key, value]: [string, number]) => {
         return {
           key: `light_state.${key}`,
           value:

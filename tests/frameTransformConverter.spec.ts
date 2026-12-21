@@ -327,4 +327,66 @@ describe("frameTransformConverter — SensorData ego + mounting chain", () => {
       rotation: { x: 0, y: 0, z: 0, w: 1 },
     });
   });
+
+  it("defaults omitted y/z components on bbcenter_to_rear to zero", () => {
+    const msg = minimalGroundTruth({
+      moving_object: [
+        {
+          id: { value: 42 },
+          base: {
+            dimension: { width: 2, height: 1.5, length: 4 },
+            position: { x: 10 },
+            orientation: { yaw: 0 },
+          },
+          vehicle_attributes: {
+            bbcenter_to_rear: { x: -1.5 },
+          },
+        },
+      ],
+    });
+
+    const result = convertGroundTruthToFrameTransforms(msg);
+
+    expect(result.transforms).toHaveLength(2);
+    expect(result.transforms[1]!.translation).toEqual({ x: -1.5, y: 0, z: 0 });
+  });
+
+  it("emits conversion error when SensorData or embedded GroundTruth is missing timestamp", () => {
+    const { context: ctx1, emitAlert: alert1 } = mockContext();
+    const res1 = convertSensorDataToFrameTransforms(
+      { mounting_position: { position: { x: 1 } } },
+      undefined,
+      undefined,
+      ctx1,
+    );
+    expect(res1.transforms).toHaveLength(0);
+    expect(alert1).toHaveBeenCalledWith(
+      expect.objectContaining({ severity: "error" }),
+      "sensordata-frametransforms-conversion-error",
+    );
+
+    const { context: ctx2, emitAlert: alert2 } = mockContext();
+    const res2 = convertSensorDataToFrameTransforms(
+      {
+        timestamp: { seconds: 10, nanos: 0 },
+        mounting_position: { position: { x: 2, y: 0, z: 1.2 } },
+        sensor_view: [
+          {
+            host_vehicle_id: { value: 42 },
+            global_ground_truth: minimalGroundTruth({ timestamp: undefined }),
+          },
+        ],
+      },
+      undefined,
+      undefined,
+      ctx2,
+    );
+    // Ego transforms with missing GT timestamp are rejected rather than emitted at t=0
+    expect(res2.transforms).toHaveLength(1);
+    expect(res2.transforms[0]!.child_frame_id).toBe("virtual_mounting_position");
+    expect(alert2).toHaveBeenCalledWith(
+      expect.objectContaining({ severity: "error" }),
+      "groundtruth-frametransforms-conversion-error",
+    );
+  });
 });

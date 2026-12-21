@@ -28,13 +28,18 @@ export function createModelPrimitive(
   movingObject: DeepRequired<MovingObject>,
   modelFullPath: string,
 ): ModelPrimitive {
+  const base = (movingObject as MovingObject).base;
+  const posX = base?.position?.x ?? 0;
+  const posY = base?.position?.y ?? 0;
+  const posZ = base?.position?.z ?? 0;
+  const height = base?.dimension?.height ?? 0;
   const model_primitive = objectToModelPrimitive(
-    movingObject.base.position.x,
-    movingObject.base.position.y,
-    movingObject.base.position.z - movingObject.base.dimension.height / 2,
-    movingObject.base.orientation.roll,
-    movingObject.base.orientation.pitch,
-    movingObject.base.orientation.yaw,
+    posX,
+    posY,
+    posZ - height / 2,
+    base?.orientation?.roll ?? 0,
+    base?.orientation?.pitch ?? 0,
+    base?.orientation?.yaw ?? 0,
     1,
     1,
     1,
@@ -145,7 +150,7 @@ export function buildMovingObjectEntity(
   return {
     timestamp: time,
     frame_id,
-    id: generateSceneEntityId(id_prefix, osiObject.id.value),
+    id: generateSceneEntityId(id_prefix, rawObject.id?.value ?? 0),
     lifetime: { sec: 0, nsec: 0 },
     frame_locked: true,
     cubes: config != null && config.showBoundingBox ? [cube, ...buildVehicleLights()] : [],

@@ -8,7 +8,7 @@ import { buildTrafficLightEntity } from "@features/trafficlights";
 import { buildTrafficLightMetadata } from "@features/trafficlights/metadata";
 import { buildTrafficSignEntity } from "@features/trafficsigns";
 import { ModelPrimitive, SceneUpdate } from "@foxglove/schemas";
-import { GroundTruth, MovingObject } from "@lichtblick/asam-osi-types";
+import { GroundTruth, MovingObject, MovingObject_Type } from "@lichtblick/asam-osi-types";
 import {
   Immutable,
   Time,
@@ -89,7 +89,9 @@ function buildSceneEntities(
       }
     }
 
-    if (hostVehicleId != undefined && obj.id.value === hostVehicleId) {
+    const rawObj = obj as MovingObject;
+    const objId = rawObj.id?.value ?? 0;
+    if (hostVehicleId != undefined && objId === hostVehicleId) {
       entity = buildMovingObjectEntity(
         obj,
         HOST_OBJECT_COLOR,
@@ -100,7 +102,7 @@ function buildSceneEntities(
         modelCache,
       );
     } else {
-      const objectColor = MOVING_OBJECT_COLOR[obj.type];
+      const objectColor = MOVING_OBJECT_COLOR[rawObj.type ?? MovingObject_Type.UNKNOWN];
       entity = buildMovingObjectEntity(
         obj,
         objectColor,
@@ -303,6 +305,22 @@ export function convertGroundTruthToSceneUpdate(
 ): DeepPartial<SceneUpdate> {
   const { laneBoundaryCache, laneCache, logicalLaneBoundaryCache, logicalLaneCache, modelCache } =
     ctx;
+
+  if (osiGroundTruth.timestamp == undefined) {
+    const error = new TypeError("GroundTruth message is missing required timestamp.");
+    console.error(
+      "OsiGroundTruthVisualizer: Error during message conversion:\n%s\nSkipping message! (Input message not compatible?)",
+      error,
+    );
+    const alert: MessageConverterAlert = {
+      severity: "error",
+      message: "GroundTruth conversion failed",
+      error,
+      tip: "Check if input messages match the expected OSI GroundTruth schema.",
+    };
+    emitAlert?.(alert, "groundtruth-conversion-error");
+    return { deletions: [], entities: [] };
+  }
 
   const osiGroundTruthReq = normalizeGroundTruthArrays(osiGroundTruth) as DeepRequired<GroundTruth>;
   const timestamp = osiTimestampToTime(osiGroundTruthReq.timestamp);
