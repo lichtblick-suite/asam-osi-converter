@@ -14,6 +14,14 @@ Another option to create traces is the OpenPASS [gt-gen-simlator](https://gitlab
 
 With this MCAP you can simply test stop line road marking.
 
+### Crosswalk Lane Variations
+
+**File Name:** [CrosswalkLaneVariations.mcap](CrosswalkLaneVariations.mcap)
+
+Use this trace to check how zebra crossing stripes, gap fill, and borders render across lane variations.
+
+See [Road Markings](../docs/reference/road-markings.md) for the OSI geometry conventions.
+
 ### Moving Host with 3D Model
 
 **File Name:** MovingHostWith3DModel.mcap
