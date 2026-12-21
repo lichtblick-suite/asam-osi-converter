@@ -16,6 +16,7 @@ import { buildRoadMarkingMetadata } from "./metadata";
 import {
   ROAD_MARKING_COLOR,
   ZEBRA_CROSSING_GAP_COLOR,
+  ZEBRA_CROSSING_MAX_STRIPES,
   ZEBRA_CROSSING_STRIPE_GAP,
   ZEBRA_CROSSING_STRIPE_WIDTH,
 } from "@/config/constants";
@@ -64,6 +65,9 @@ function buildZebraCrossing(
   const width = Number.isFinite(dim.width) ? Math.max(dim.width, 0) : 0;
   const spacing = ZEBRA_CROSSING_STRIPE_WIDTH + ZEBRA_CROSSING_STRIPE_GAP;
   const stripeCount = Math.max(1, Math.floor((width + ZEBRA_CROSSING_STRIPE_GAP) / spacing));
+  if (stripeCount > ZEBRA_CROSSING_MAX_STRIPES) {
+    return { cubes: [buildSolidCube(roadMarking, color)], lines: [] };
+  }
   const stripeWidth = Math.min(ZEBRA_CROSSING_STRIPE_WIDTH, width);
   const patternWidth = stripeCount * stripeWidth + (stripeCount - 1) * ZEBRA_CROSSING_STRIPE_GAP;
 

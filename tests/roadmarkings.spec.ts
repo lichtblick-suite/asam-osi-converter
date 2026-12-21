@@ -236,6 +236,19 @@ describe("buildRoadMarkingEntity", () => {
       expect(result!.lines).toEqual([]);
     });
 
+    it("falls back to a solid box when width exceeds the maximum stripe count", () => {
+      const marking = createRoadMarking({
+        type: SYMBOLIC,
+        mainSignType: ZEBRA,
+        width: 4_294_967_296,
+      });
+      const result = buildRoadMarkingEntity(marking, PREFIX, FRAME, TIME, undefined);
+
+      expect(result!.cubes).toHaveLength(1);
+      expect(result!.cubes![0]!.size!.y).toBe(4_294_967_296);
+      expect(result!.lines).toEqual([]);
+    });
+
     // Orientations from example-data/MovingHostWithStopLineVariations.mcap (gimbal lock,
     // roll/yaw trade-off, tilted markings).
     it.each([
