@@ -4,7 +4,6 @@ import {
   TrafficSign_SupplementarySign_Classification,
   TrafficSignValue,
 } from "@lichtblick/asam-osi-types";
-import { DeepRequired } from "ts-essentials";
 
 interface TrafficSignCustomization {
   getText: (
@@ -32,19 +31,30 @@ interface TrafficSignCustomizationOptions {
 }
 
 export const drawTrafficSignText = (
-  imageElement: HTMLImageElement,
+  imageElement: HTMLImageElement | undefined,
   text: string,
   options: TrafficSignCustomizationOptions,
-): string => {
+): string | undefined => {
+  if (
+    imageElement == undefined ||
+    !imageElement.complete ||
+    imageElement.naturalWidth === 0 ||
+    imageElement.naturalHeight === 0
+  ) {
+    return undefined;
+  }
+
   const canvas = document.createElement("canvas");
   canvas.width = imageElement.naturalWidth;
   canvas.height = imageElement.naturalHeight;
 
-  document.body.appendChild(canvas);
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d");
+  if (ctx == undefined) {
+    return undefined;
+  }
 
   ctx.drawImage(imageElement, 0, 0);
-  ctx.font = options.font ?? `bold ${canvas.width * 0.6}px sans-serif`;
+  ctx.font = options.font ?? `bold ${String(canvas.width * 0.6)}px sans-serif`;
   ctx.textAlign = options.textAlign ?? "center";
   ctx.textBaseline = options.textBaseline ?? "middle";
   ctx.fillStyle = options.fillStyle ?? "black";
@@ -55,10 +65,7 @@ export const drawTrafficSignText = (
 
   ctx.fillText(text, x, y, maxW);
 
-  const result = canvas.toDataURL();
-  canvas.remove();
-
-  return result;
+  return canvas.toDataURL();
 };
 
 const getValueAsText = (
@@ -66,8 +73,9 @@ const getValueAsText = (
     | TrafficSign_MainSign_Classification
     | TrafficSign_SupplementarySign_Classification,
 ): string => {
-  const tsValue = classification.value as DeepRequired<TrafficSignValue>;
-  return tsValue.value.toString();
+  const rawValue = (classification as { value?: TrafficSignValue | TrafficSignValue[] }).value;
+  const tsValue = Array.isArray(rawValue) ? rawValue[0] : rawValue;
+  return String(tsValue?.value ?? "");
 };
 
 const textures = {
