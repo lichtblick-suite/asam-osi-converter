@@ -1,5 +1,11 @@
 import { KeyValuePair } from "@foxglove/schemas";
-import { StationaryObject } from "@lichtblick/asam-osi-types";
+import {
+  StationaryObject,
+  StationaryObject_Classification_Color,
+  StationaryObject_Classification_Density,
+  StationaryObject_Classification_Material,
+  StationaryObject_Classification_Type,
+} from "@lichtblick/asam-osi-types";
 import { DeepRequired } from "ts-essentials";
 
 import {
@@ -10,26 +16,32 @@ import {
 } from "@/config/constants";
 
 export function buildStationaryMetadata(obj: DeepRequired<StationaryObject>): KeyValuePair[] {
-  const metadata: KeyValuePair[] = [
-    {
-      key: "density",
-      value: STATIONARY_OBJECT_DENSITY[obj.classification.density] || STATIONARY_OBJECT_DENSITY[0],
-    },
-    {
-      key: "material",
-      value:
-        STATIONARY_OBJECT_MATERIAL[obj.classification.material] || STATIONARY_OBJECT_MATERIAL[0],
-    },
-    {
-      key: "color",
-      value:
-        STATIONARY_OBJECT_COLOR[obj.classification.color].name || STATIONARY_OBJECT_COLOR[0].name,
-    },
-    {
-      key: "type",
-      value: STATIONARY_OBJECT_TYPE[obj.classification.type] || STATIONARY_OBJECT_TYPE[0],
-    },
-  ];
+  const classification = (obj as StationaryObject).classification;
+  const density =
+    (classification?.density != undefined
+      ? (STATIONARY_OBJECT_DENSITY as Partial<typeof STATIONARY_OBJECT_DENSITY>)[
+          classification.density
+        ]
+      : undefined) ?? STATIONARY_OBJECT_DENSITY[StationaryObject_Classification_Density.UNKNOWN];
+  const material =
+    (classification?.material != undefined
+      ? (STATIONARY_OBJECT_MATERIAL as Partial<typeof STATIONARY_OBJECT_MATERIAL>)[
+          classification.material
+        ]
+      : undefined) ?? STATIONARY_OBJECT_MATERIAL[StationaryObject_Classification_Material.UNKNOWN];
+  const colorEntry =
+    (classification?.color != undefined
+      ? (STATIONARY_OBJECT_COLOR as Partial<typeof STATIONARY_OBJECT_COLOR>)[classification.color]
+      : undefined) ?? STATIONARY_OBJECT_COLOR[StationaryObject_Classification_Color.UNKNOWN];
+  const type =
+    (classification?.type != undefined
+      ? (STATIONARY_OBJECT_TYPE as Partial<typeof STATIONARY_OBJECT_TYPE>)[classification.type]
+      : undefined) ?? STATIONARY_OBJECT_TYPE[StationaryObject_Classification_Type.UNKNOWN];
 
-  return metadata;
+  return [
+    { key: "density", value: density },
+    { key: "material", value: material },
+    { key: "color", value: colorEntry.name },
+    { key: "type", value: type },
+  ];
 }

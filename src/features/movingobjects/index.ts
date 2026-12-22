@@ -13,7 +13,6 @@ import {
 } from "@lichtblick/asam-osi-types";
 import { Time } from "@lichtblick/suite";
 import { convertPathToFileUrl } from "@utils/helper";
-import { eulerToQuaternion } from "@utils/math";
 import {
   buildObjectAxes,
   objectToCubePrimitive,
@@ -55,7 +54,6 @@ export function buildMovingObjectEntity(
   frame_id: string,
   time: Time,
   config: GroundTruthPanelSettings | undefined,
-  modelCache: Map<string, ModelPrimitive>,
 ): PartialSceneEntity {
   const rawObject = osiObject as MovingObject;
   const posX = rawObject.base?.position?.x ?? 0;
@@ -121,27 +119,22 @@ export function buildMovingObjectEntity(
     return lights;
   }
 
-  function getUpdatedModelPrimitives(): ModelPrimitive[] {
-    if (config?.show3dModels === true) {
-      const modelRef = rawObject.model_reference;
-      if (modelRef == undefined || modelRef.length === 0) {
-        return [];
-      }
-      const model_path = config.defaultModelPath + modelRef;
-      const model_primitive = modelCache.get(model_path);
-      if (model_primitive == undefined) {
-        return [];
-      }
-
-      model_primitive.pose.position.x = posX;
-      model_primitive.pose.position.y = posY;
-      model_primitive.pose.position.z = posZ - height / 2;
-      model_primitive.pose.orientation = eulerToQuaternion(roll, pitch, yaw);
-
-      return [model_primitive];
+  function buildModelPrimitives(): ModelPrimitive[] {
+    if (config?.show3dModels !== true) {
+      return [];
     }
-
-    return [];
+    const modelRef = rawObject.model_reference;
+    if (modelRef == undefined || modelRef.length === 0) {
+      return [];
+    }
+    const defaultModelPath = (config as Partial<GroundTruthPanelSettings>).defaultModelPath ?? "";
+    const fileUrl = convertPathToFileUrl(defaultModelPath + modelRef);
+    if (fileUrl.length === 0) {
+      return [];
+    }
+    return [
+      objectToModelPrimitive(posX, posY, posZ - height / 2, roll, pitch, yaw, 1, 1, 1, fileUrl),
+    ];
   }
 
   // Build metadata
@@ -153,9 +146,9 @@ export function buildMovingObjectEntity(
     id: generateSceneEntityId(id_prefix, rawObject.id?.value ?? 0),
     lifetime: { sec: 0, nsec: 0 },
     frame_locked: true,
-    cubes: config != null && config.showBoundingBox ? [cube, ...buildVehicleLights()] : [],
+    cubes: config?.showBoundingBox === true ? [cube, ...buildVehicleLights()] : [],
     arrows: buildAxes(),
     metadata,
-    models: getUpdatedModelPrimitives(),
+    models: buildModelPrimitives(),
   };
 }

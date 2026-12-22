@@ -26,7 +26,6 @@ export function createGroundTruthContext(): GroundTruthContext {
     laneCache: new Map(),
     logicalLaneBoundaryCache: new Map(),
     logicalLaneCache: new Map(),
-    modelCache: new Map(),
     consumerStates: new WeakMap(),
   };
 }
