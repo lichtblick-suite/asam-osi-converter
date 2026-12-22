@@ -25,25 +25,6 @@ export const MOVING_OBJECT_COLOR: Record<MovingObject_Type, Color> = {
   [MovingObject_Type.ANIMAL]: ColorCode("g", 0.5),
 };
 
-export const LANE_BOUNDARY_TYPE: Record<LaneBoundary_Classification_Type, Color> = {
-  [LaneBoundary_Classification_Type.BARRIER]: ColorCode("gray", 0.5),
-  [LaneBoundary_Classification_Type.BOTTS_DOTS]: ColorCode("y", 0.5),
-  [LaneBoundary_Classification_Type.CURB]: ColorCode("c", 0.5),
-  [LaneBoundary_Classification_Type.DASHED_LINE]: ColorCode("gray", 0.5),
-  [LaneBoundary_Classification_Type.GRASS_EDGE]: ColorCode("g", 0.5),
-  [LaneBoundary_Classification_Type.GRAVEL_EDGE]: ColorCode("m", 0.5),
-  [LaneBoundary_Classification_Type.GUARD_RAIL]: ColorCode("gray", 0.5),
-  [LaneBoundary_Classification_Type.NO_LINE]: ColorCode("r", 0.1),
-  [LaneBoundary_Classification_Type.OTHER]: ColorCode("gray", 0.5),
-  [LaneBoundary_Classification_Type.ROAD_EDGE]: ColorCode("b", 0.5),
-  [LaneBoundary_Classification_Type.SNOW_EDGE]: ColorCode("w", 0.5),
-  [LaneBoundary_Classification_Type.SOIL_EDGE]: ColorCode("y", 0.5),
-  [LaneBoundary_Classification_Type.SOLID_LINE]: ColorCode("gray", 0.5),
-  [LaneBoundary_Classification_Type.SOUND_BARRIER]: ColorCode("gray", 0.5),
-  [LaneBoundary_Classification_Type.STRUCTURE]: ColorCode("c", 0.5),
-  [LaneBoundary_Classification_Type.UNKNOWN]: ColorCode("gray", 0.5),
-};
-
 export const LANE_BOUNDARY_OPACITY: Record<LaneBoundary_Classification_Type, number> = {
   [LaneBoundary_Classification_Type.BARRIER]: 1,
   [LaneBoundary_Classification_Type.BOTTS_DOTS]: 1,

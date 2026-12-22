@@ -128,4 +128,21 @@ describe("multi-panel moving-object deletion (shared converter context)", () => 
     expect(scene3D.has("moving_object_1384")).toBe(false);
     expect(sceneImage.has("moving_object_1384")).toBe(false);
   });
+
+  it("isolates deletion tracking across multiple topics sharing DEFAULT_CONFIG", () => {
+    const ctx = createGroundTruthContext();
+    const frontEvent = { topic: "/front/sensor_view", topicConfig: undefined } as never;
+    const rearEvent = { topic: "/rear/sensor_view", topicConfig: undefined } as never;
+
+    const frontFrame = groundTruth([{ id: 1, x: 10 }]);
+    const rearFrame = groundTruth([{ id: 2, x: -10 }]);
+
+    const resFront1 = convertGroundTruthToSceneUpdate(ctx, frontFrame, frontEvent);
+    const resRear1 = convertGroundTruthToSceneUpdate(ctx, rearFrame, rearEvent);
+    const resFront2 = convertGroundTruthToSceneUpdate(ctx, frontFrame, frontEvent);
+
+    expect(resFront1.deletions).toEqual([]);
+    expect(resRear1.deletions).toEqual([]);
+    expect(resFront2.deletions).toEqual([]);
+  });
 });

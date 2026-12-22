@@ -173,4 +173,83 @@ describe("GroundTruth scene update caching", () => {
     expect(mockedBuildLaneBoundaryEntity).toHaveBeenCalledTimes(2);
     expect(mockedBuildLaneEntity).toHaveBeenCalledTimes(2);
   });
+
+  it("retains geometry caches across concurrent topics and multi-panel config differences", () => {
+    const ctx = createGroundTruthContext();
+    const topicAFrame1 = createGroundTruthMessage(10, 100, 101);
+    const topicBFrame1 = createGroundTruthMessage(20, 200, 201);
+    const topicAFrame2 = createGroundTruthMessage(10, 100, 101);
+    const topicBFrame2 = createGroundTruthMessage(20, 200, 201);
+
+    const eventTopicA = {
+      topic: "/front/sensor_view",
+      topicConfig: { ...event.topicConfig },
+    } as any;
+    const eventTopicB = {
+      topic: "/rear/sensor_view",
+      topicConfig: { ...event.topicConfig, showAxes: false },
+    } as any;
+
+    // First frame per topic builds boundaries (2 each = 4) and lanes (1 each = 2)
+    convertGroundTruthToSceneUpdate(ctx, topicAFrame1, eventTopicA);
+    convertGroundTruthToSceneUpdate(ctx, topicBFrame1, eventTopicB);
+    expect(mockedBuildLaneBoundaryEntity).toHaveBeenCalledTimes(4);
+    expect(mockedBuildLaneEntity).toHaveBeenCalledTimes(2);
+
+    // Second frame per topic hits bounded caches without cross-topic/cross-panel thrashing
+    convertGroundTruthToSceneUpdate(ctx, topicAFrame2, eventTopicA);
+    convertGroundTruthToSceneUpdate(ctx, topicBFrame2, eventTopicB);
+    expect(mockedBuildLaneBoundaryEntity).toHaveBeenCalledTimes(4);
+    expect(mockedBuildLaneEntity).toHaveBeenCalledTimes(2);
+  });
+
+  it("isolates geometry caches across topics with overlapping IDs, flushes on caching=false, and evicts LRU topics", () => {
+    const ctx = createGroundTruthContext();
+    const frameTopicA = createGroundTruthMessage(10, 1, 2);
+    const frameTopicB = createGroundTruthMessage(10, 1, 2); // identical lane/boundary IDs
+
+    const eventTopicA = { topic: "/topic_a", topicConfig: { ...event.topicConfig } } as any;
+    const eventTopicB = { topic: "/topic_b", topicConfig: { ...event.topicConfig } } as any;
+
+    // Both topics build independently despite identical IDs (no cross-topic poisoning)
+    convertGroundTruthToSceneUpdate(ctx, frameTopicA, eventTopicA);
+    convertGroundTruthToSceneUpdate(ctx, frameTopicB, eventTopicB);
+    expect(mockedBuildLaneBoundaryEntity).toHaveBeenCalledTimes(4);
+    expect(mockedBuildLaneEntity).toHaveBeenCalledTimes(2);
+
+    // Toggling caching=false flushes /topic_a's geometry cache so re-enabling rebuilds fresh
+    convertGroundTruthToSceneUpdate(ctx, createGroundTruthMessage(10, 1, 2), {
+      topic: "/topic_a",
+      topicConfig: { ...event.topicConfig, caching: false },
+    } as any);
+    expect(mockedBuildLaneBoundaryEntity).toHaveBeenCalledTimes(6);
+    convertGroundTruthToSceneUpdate(ctx, createGroundTruthMessage(10, 1, 2), eventTopicA);
+    expect(mockedBuildLaneBoundaryEntity).toHaveBeenCalledTimes(8);
+
+    // /topic_b was unaffected by /topic_a toggling caching=false
+    convertGroundTruthToSceneUpdate(ctx, createGroundTruthMessage(10, 1, 2), eventTopicB);
+    expect(mockedBuildLaneBoundaryEntity).toHaveBeenCalledTimes(8);
+
+    // True LRU eviction across > 8 topics: keep topic 0 hot, evict coldest topic 1
+    const lruCtx = createGroundTruthContext();
+    for (let i = 0; i < 8; i++) {
+      convertGroundTruthToSceneUpdate(lruCtx, createGroundTruthMessage(10, 1, 2), {
+        topic: `/t${String(i)}`,
+        topicConfig: event.topicConfig,
+      } as any);
+    }
+    // Hit /t0 to promote it to MRU
+    convertGroundTruthToSceneUpdate(lruCtx, createGroundTruthMessage(10, 1, 2), {
+      topic: "/t0",
+      topicConfig: event.topicConfig,
+    } as any);
+    // Insert 9th topic -> /t1 (LRU) is evicted, /t0 remains cached
+    convertGroundTruthToSceneUpdate(lruCtx, createGroundTruthMessage(10, 1, 2), {
+      topic: "/t8",
+      topicConfig: event.topicConfig,
+    } as any);
+    expect(lruCtx.topicGeometryCacheKeys.has("/t0")).toBe(true);
+    expect(lruCtx.topicGeometryCacheKeys.has("/t1")).toBe(false);
+    expect(lruCtx.laneBoundaryCache.has("/t1\u00002|1:2")).toBe(false);
+  });
 });

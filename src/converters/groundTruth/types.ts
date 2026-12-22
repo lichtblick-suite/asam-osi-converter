@@ -43,8 +43,6 @@ export interface GroundTruthState {
   previousTrafficLightIds: Set<number>;
   previousRoadMarkingIds: Set<number>;
   previousReferenceLineIds: Set<number>;
-  previousConfig?: GroundTruthPanelSettings;
-  previousConfigSignature?: string;
   /**
    * The last GroundTruth message for which deletions were computed, and the
    * resulting deletions. Used to make deletion computation idempotent per
@@ -58,23 +56,31 @@ export interface GroundTruthState {
   previousDeletionResult?: PartialSceneEntity[];
 }
 
+export interface TopicGeometryCacheKeys {
+  laneBoundary?: string;
+  lane?: string;
+  logicalLaneBoundary?: string;
+  logicalLane?: string;
+}
+
 export interface GroundTruthContext {
   groundTruthFrameCache: Map<string, WeakMap<GroundTruth, PartialSceneEntity[]>>;
   laneBoundaryCache: Map<string, PartialSceneEntity[]>;
   laneCache: Map<string, PartialSceneEntity[]>;
   logicalLaneBoundaryCache: Map<string, PartialSceneEntity[]>;
   logicalLaneCache: Map<string, PartialSceneEntity[]>;
+  /** Active scoped geometry-cache keys per topic (LRU-ordered, bounded). */
+  topicGeometryCacheKeys: Map<string, TopicGeometryCacheKeys>;
   /**
-   * Per-consumer deletion-tracking state, keyed by the panel's `topicConfig`
-   * object (or `DEFAULT_CONFIG` when a panel has no topic config yet).
+   * Per-(consumer panel, topic) deletion-tracking state, keyed first by the
+   * panel's `topicConfig` object (or `DEFAULT_CONFIG` when unconfigured) and
+   * then by `event.topic`.
    *
-   * A single converter instance is shared across every panel that subscribes to
-   * the same schema — e.g. the 3D panel and the Image panel both consuming
-   * SensorView. Each panel renders into its own scene, so the previous-frame
-   * entity-id sets used to compute MATCHING_ID deletions must be tracked per
-   * consumer. With a single shared set, the panel that converts first consumes a
-   * deletion and the others see no change, leaving a stale entity (e.g. a moving
-   * object that left the data still shown in one panel).
+   * A single converter instance is shared across every panel and every topic
+   * that subscribes to the same schema — e.g. the 3D and Image panels both
+   * consuming SensorView, or two SensorView topics in one recording. Keying by
+   * `(configKey, topic)` isolates each `(panel, topic)` scene so one stream
+   * never consumes or emits spurious deletions for another.
    */
-  consumerStates: WeakMap<object, GroundTruthState>;
+  consumerStates: WeakMap<object, Map<string, GroundTruthState>>;
 }

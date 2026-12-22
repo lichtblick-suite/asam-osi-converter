@@ -225,4 +225,18 @@ describe("emitAlert — SensorData SceneUpdate", () => {
       "sensordata-conversion-info",
     );
   });
+
+  it("uses a valid unit identity quaternion (w = 1) on SensorData detected lane boundary lines", () => {
+    const msg = {
+      timestamp: baseTimestamp,
+      lane_boundary: [
+        {
+          boundary_line: [{ position: { x: 1, y: 2, z: 0 } }, { position: { x: 5, y: 2, z: 0 } }],
+        },
+      ],
+    } as unknown as DeepRequired<SensorData>;
+
+    const entities = buildSensorDataSceneEntities(msg);
+    expect(entities[0]!.lines![0]!.pose!.orientation).toEqual({ x: 0, y: 0, z: 0, w: 1 });
+  });
 });
