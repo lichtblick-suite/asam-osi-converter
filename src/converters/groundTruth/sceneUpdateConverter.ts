@@ -1,14 +1,20 @@
 import { buildLaneBoundaryEntity, buildLaneEntity } from "@features/lanes";
 import { buildLogicalLaneBoundaryEntity, buildLogicalLaneEntity } from "@features/logicallanes";
-import { createModelPrimitive, buildMovingObjectEntity } from "@features/movingobjects";
+import { buildMovingObjectEntity } from "@features/movingobjects";
 import { buildReferenceLineEntity } from "@features/referenceline";
 import { buildRoadMarkingEntity } from "@features/roadmarkings";
 import { buildStationaryObjectEntity } from "@features/stationaryobjects";
 import { buildTrafficLightEntity } from "@features/trafficlights";
 import { buildTrafficLightMetadata } from "@features/trafficlights/metadata";
 import { buildTrafficSignEntity } from "@features/trafficsigns";
-import { ModelPrimitive, SceneUpdate } from "@foxglove/schemas";
-import { GroundTruth, MovingObject, MovingObject_Type } from "@lichtblick/asam-osi-types";
+import { SceneUpdate } from "@foxglove/schemas";
+import {
+  GroundTruth,
+  MovingObject,
+  MovingObject_Type,
+  StationaryObject,
+  StationaryObject_Classification_Color,
+} from "@lichtblick/asam-osi-types";
 import {
   Immutable,
   Time,
@@ -23,7 +29,7 @@ import {
   createLaneCacheKey,
   createRenderedPhysicalLaneCacheKey,
 } from "@utils/cacheKeys";
-import { convertPathToFileUrl, osiTimestampToTime } from "@utils/helper";
+import { osiTimestampToTime } from "@utils/helper";
 import { getCategoryDeletions, getDeletedEntities, PartialSceneEntity } from "@utils/scene";
 import { DeepPartial, DeepRequired } from "ts-essentials";
 
@@ -61,7 +67,6 @@ import { OSI_GLOBAL_FRAME } from "@/config/frameTransformNames";
  * @param osiGroundTruth - The OSI GroundTruth object used to build scene entities.
  * @param updateFlags - Object containing flags to determine which entities need to be updated.
  * @param panelSettings - Panel settings for GroundTruth topic
- * @param modelCache
  * @param hostVehicleIdFallback - Optional fallback host vehicle ID if not set in GroundTruth but in SensorView.
  * @returns A list of OSISceneEntities object containing scene entity lists for each entity type.
  * For each entity type with its corresponding update flag set to true, the scene entity list will be updated.
@@ -71,7 +76,6 @@ function buildSceneEntities(
   osiGroundTruth: DeepRequired<GroundTruth>,
   updateFlags: OSISceneEntitiesUpdateFlags,
   panelSettings: GroundTruthPanelSettings | undefined,
-  modelCache: Map<string, ModelPrimitive>,
   hostVehicleIdFallback?: number,
 ): OSISceneEntities {
   const time: Time = osiTimestampToTime(osiGroundTruth.timestamp);
@@ -79,54 +83,39 @@ function buildSceneEntities(
 
   // Moving objects
   const movingObjectSceneEntities = osiGroundTruth.moving_object.map((obj) => {
-    let entity;
-
-    const modelReference = (obj as MovingObject).model_reference;
-    if (modelReference != undefined && modelReference.length !== 0) {
-      const modelPathKey = (panelSettings?.defaultModelPath ?? "") + modelReference;
-      if (!modelCache.has(modelPathKey) && convertPathToFileUrl(modelPathKey)) {
-        modelCache.set(modelPathKey, createModelPrimitive(obj, modelPathKey));
-      }
-    }
-
     const rawObj = obj as MovingObject;
     const objId = rawObj.id?.value ?? 0;
-    if (hostVehicleId != undefined && objId === hostVehicleId) {
-      entity = buildMovingObjectEntity(
-        obj,
-        HOST_OBJECT_COLOR,
-        PREFIX_MOVING_OBJECT,
-        OSI_GLOBAL_FRAME,
-        time,
-        panelSettings,
-        modelCache,
-      );
-    } else {
-      const objectColor = MOVING_OBJECT_COLOR[rawObj.type ?? MovingObject_Type.UNKNOWN];
-      entity = buildMovingObjectEntity(
-        obj,
-        objectColor,
-        PREFIX_MOVING_OBJECT,
-        OSI_GLOBAL_FRAME,
-        time,
-        panelSettings,
-        modelCache,
-      );
-    }
-    return entity;
+    const rawType = rawObj.type;
+    const objectColor =
+      hostVehicleId != undefined && objId === hostVehicleId
+        ? HOST_OBJECT_COLOR
+        : ((rawType != undefined
+            ? (MOVING_OBJECT_COLOR as Partial<typeof MOVING_OBJECT_COLOR>)[rawType]
+            : undefined) ?? MOVING_OBJECT_COLOR[MovingObject_Type.UNKNOWN]);
+    return buildMovingObjectEntity(
+      obj,
+      objectColor,
+      PREFIX_MOVING_OBJECT,
+      OSI_GLOBAL_FRAME,
+      time,
+      panelSettings,
+    );
   });
 
   // Stationary objects
   const stationaryObjectSceneEntities = osiGroundTruth.stationary_object.map((obj) => {
-    const objectColor = STATIONARY_OBJECT_COLOR[obj.classification.color].code;
+    const rawColor = (obj as StationaryObject).classification?.color;
+    const colorEntry =
+      (rawColor != undefined
+        ? (STATIONARY_OBJECT_COLOR as Partial<typeof STATIONARY_OBJECT_COLOR>)[rawColor]
+        : undefined) ?? STATIONARY_OBJECT_COLOR[StationaryObject_Classification_Color.UNKNOWN];
     return buildStationaryObjectEntity(
       obj,
-      objectColor,
+      colorEntry.code,
       PREFIX_STATIONARY_OBJECT,
       OSI_GLOBAL_FRAME,
       time,
       panelSettings,
-      modelCache,
     );
   });
 
@@ -303,8 +292,7 @@ export function convertGroundTruthToSceneUpdate(
   hostVehicleIdFallback?: number,
   emitAlert?: MessageConverterEmitAlert,
 ): DeepPartial<SceneUpdate> {
-  const { laneBoundaryCache, laneCache, logicalLaneBoundaryCache, logicalLaneCache, modelCache } =
-    ctx;
+  const { laneBoundaryCache, laneCache, logicalLaneBoundaryCache, logicalLaneCache } = ctx;
 
   if (osiGroundTruth.timestamp == undefined) {
     const error = new TypeError("GroundTruth message is missing required timestamp.");
@@ -384,7 +372,6 @@ export function convertGroundTruthToSceneUpdate(
     laneCache.clear();
     logicalLaneBoundaryCache.clear();
     logicalLaneCache.clear();
-    modelCache.clear();
     ctx.groundTruthFrameCache.clear();
   }
 
@@ -579,13 +566,7 @@ export function convertGroundTruthToSceneUpdate(
       lanes,
       logicalLanes,
       referenceLines,
-    } = buildSceneEntities(
-      osiGroundTruthReq,
-      updateFlags,
-      config,
-      modelCache,
-      hostVehicleIdFallback,
-    );
+    } = buildSceneEntities(osiGroundTruthReq, updateFlags, config, hostVehicleIdFallback);
 
     // Merge cached and built entities
     sceneEntities.push(

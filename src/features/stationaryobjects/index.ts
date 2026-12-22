@@ -1,9 +1,8 @@
 import { GroundTruthPanelSettings } from "@converters";
 import { ArrowPrimitive, Color, ModelPrimitive } from "@foxglove/schemas";
-import { MovingObject, StationaryObject } from "@lichtblick/asam-osi-types";
+import { StationaryObject } from "@lichtblick/asam-osi-types";
 import { Time } from "@lichtblick/suite";
 import { convertPathToFileUrl } from "@utils/helper";
-import { eulerToQuaternion } from "@utils/math";
 import {
   buildObjectAxes,
   objectToCubePrimitive,
@@ -15,22 +14,26 @@ import { DeepRequired } from "ts-essentials";
 import { buildStationaryMetadata } from "./metadata";
 
 export function createModelPrimitive(
-  movingObject: DeepRequired<MovingObject>,
+  stationaryObject: DeepRequired<StationaryObject>,
   modelFullPath: string,
 ): ModelPrimitive {
-  const model_primitive = objectToModelPrimitive(
-    movingObject.base.position.x,
-    movingObject.base.position.y,
-    movingObject.base.position.z - movingObject.base.dimension.height / 2,
-    movingObject.base.orientation.roll,
-    movingObject.base.orientation.pitch,
-    movingObject.base.orientation.yaw,
+  const base = (stationaryObject as StationaryObject).base;
+  const posX = base?.position?.x ?? 0;
+  const posY = base?.position?.y ?? 0;
+  const posZ = base?.position?.z ?? 0;
+  const height = base?.dimension?.height ?? 0;
+  return objectToModelPrimitive(
+    posX,
+    posY,
+    posZ - height / 2,
+    base?.orientation?.roll ?? 0,
+    base?.orientation?.pitch ?? 0,
+    base?.orientation?.yaw ?? 0,
     1,
     1,
     1,
     convertPathToFileUrl(modelFullPath),
   );
-  return model_primitive;
 }
 
 export function buildStationaryObjectEntity(
@@ -40,18 +43,27 @@ export function buildStationaryObjectEntity(
   frame_id: string,
   time: Time,
   config: GroundTruthPanelSettings | undefined,
-  modelCache: Map<string, ModelPrimitive>,
 ): PartialSceneEntity {
+  const rawObject = osiObject as StationaryObject;
+  const posX = rawObject.base?.position?.x ?? 0;
+  const posY = rawObject.base?.position?.y ?? 0;
+  const posZ = rawObject.base?.position?.z ?? 0;
+  const roll = rawObject.base?.orientation?.roll ?? 0;
+  const pitch = rawObject.base?.orientation?.pitch ?? 0;
+  const yaw = rawObject.base?.orientation?.yaw ?? 0;
+  const width = rawObject.base?.dimension?.width ?? 0;
+  const length = rawObject.base?.dimension?.length ?? 0;
+  const height = rawObject.base?.dimension?.height ?? 0;
   const cube = objectToCubePrimitive(
-    osiObject.base.position.x,
-    osiObject.base.position.y,
-    osiObject.base.position.z,
-    osiObject.base.orientation.roll,
-    osiObject.base.orientation.pitch,
-    osiObject.base.orientation.yaw,
-    osiObject.base.dimension.width,
-    osiObject.base.dimension.length,
-    osiObject.base.dimension.height,
+    posX,
+    posY,
+    posZ,
+    roll,
+    pitch,
+    yaw,
+    width,
+    length,
+    height,
     color,
   );
 
@@ -62,28 +74,22 @@ export function buildStationaryObjectEntity(
     return buildObjectAxes(osiObject);
   }
 
-  function getUpdatedModelPrimitives(): ModelPrimitive[] {
-    if (config != null && config.show3dModels) {
-      const model_path = config.defaultModelPath + osiObject.model_reference;
-      const model_primitive = modelCache.get(model_path);
-      if (model_primitive == undefined) {
-        return [];
-      }
-
-      model_primitive.pose.position.x = osiObject.base.position.x;
-      model_primitive.pose.position.y = osiObject.base.position.y;
-      model_primitive.pose.position.z =
-        osiObject.base.position.z - osiObject.base.dimension.height / 2;
-      model_primitive.pose.orientation = eulerToQuaternion(
-        osiObject.base.orientation.roll,
-        osiObject.base.orientation.pitch,
-        osiObject.base.orientation.yaw,
-      );
-
-      return [model_primitive];
+  function buildModelPrimitives(): ModelPrimitive[] {
+    if (config?.show3dModels !== true) {
+      return [];
     }
-
-    return [];
+    const modelRef = rawObject.model_reference;
+    if (modelRef == undefined || modelRef.length === 0) {
+      return [];
+    }
+    const defaultModelPath = (config as Partial<GroundTruthPanelSettings>).defaultModelPath ?? "";
+    const fileUrl = convertPathToFileUrl(defaultModelPath + modelRef);
+    if (fileUrl.length === 0) {
+      return [];
+    }
+    return [
+      objectToModelPrimitive(posX, posY, posZ - height / 2, roll, pitch, yaw, 1, 1, 1, fileUrl),
+    ];
   }
 
   // Build metadata
@@ -92,12 +98,12 @@ export function buildStationaryObjectEntity(
   return {
     timestamp: time,
     frame_id,
-    id: generateSceneEntityId(id_prefix, osiObject.id.value),
+    id: generateSceneEntityId(id_prefix, rawObject.id?.value ?? 0),
     lifetime: { sec: 0, nsec: 0 },
     frame_locked: true,
-    cubes: config != null && config.showBoundingBox ? [cube] : [],
+    cubes: config?.showBoundingBox === true ? [cube] : [],
     arrows: buildAxes(),
     metadata,
-    models: getUpdatedModelPrimitives(),
+    models: buildModelPrimitives(),
   };
 }

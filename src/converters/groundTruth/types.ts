@@ -1,4 +1,3 @@
-import { ModelPrimitive } from "@foxglove/schemas";
 import { GroundTruth } from "@lichtblick/asam-osi-types";
 import { PartialSceneEntity } from "@utils/scene";
 
@@ -65,7 +64,6 @@ export interface GroundTruthContext {
   laneCache: Map<string, PartialSceneEntity[]>;
   logicalLaneBoundaryCache: Map<string, PartialSceneEntity[]>;
   logicalLaneCache: Map<string, PartialSceneEntity[]>;
-  modelCache: Map<string, ModelPrimitive>;
   /**
    * Per-consumer deletion-tracking state, keyed by the panel's `topicConfig`
    * object (or `DEFAULT_CONFIG` when a panel has no topic config yet).
