@@ -36,14 +36,19 @@ export function buildTrafficSignEntity(
   frame_id: string,
   time: Time,
 ): PartialSceneEntity {
+  const rawObj = obj as TrafficSign;
   const models = [];
 
-  models.push(buildTrafficSignModel("main", obj.main_sign));
+  if (rawObj.main_sign != undefined) {
+    models.push(
+      buildTrafficSignModel("main", rawObj.main_sign as DeepRequired<TrafficSign_MainSign>),
+    );
+  }
 
-  if (obj.supplementary_sign.length > 0) {
-    for (const item of obj.supplementary_sign) {
-      models.push(buildTrafficSignModel("main", item));
-    }
+  for (const item of rawObj.supplementary_sign ?? []) {
+    models.push(
+      buildTrafficSignModel("supplementary", item as DeepRequired<TrafficSign_SupplementarySign>),
+    );
   }
 
   const metadata = buildTrafficSignMetadata(obj);
@@ -51,10 +56,9 @@ export function buildTrafficSignEntity(
   return {
     timestamp: time,
     frame_id,
-    id: generateSceneEntityId(id_prefix, obj.id.value),
+    id: generateSceneEntityId(id_prefix, rawObj.id?.value ?? 0),
     lifetime: { sec: 0, nsec: 0 },
     frame_locked: true,
-    // texts,
     models,
     metadata,
   };
@@ -64,31 +68,39 @@ export const buildTrafficSignModel = (
   category: TrafficSignCategory,
   item: DeepRequired<TrafficSign_MainSign> | DeepRequired<TrafficSign_SupplementarySign>,
 ): ModelPrimitive => {
-  let mapKey: string | number = item.classification.type;
+  const rawItem = item as TrafficSign_MainSign | TrafficSign_SupplementarySign;
+  const classification = rawItem.classification;
+  const typeKey = classification?.type ?? 0;
+  let mapKey: string | number;
 
-  if (textureHandlerMap[category].has(mapKey)) {
-    mapKey = getTextureMapKey(item.classification);
+  if (textureHandlerMap[category].has(typeKey)) {
+    mapKey = getTextureMapKey(classification);
+  } else {
+    const rawImage = (images[category] as Record<number, string | undefined>)[typeKey];
+    mapKey = rawImage != undefined && rawImage.length > 0 ? typeKey : 0;
   }
 
-  if (!modelSignCacheMap[category].has(mapKey)) {
-    modelSignCacheMap[category].set(
-      mapKey,
-      buildGltfModel("plane", processTexture(category, item.classification)),
-    );
+  let modelData = modelSignCacheMap[category].get(mapKey);
+  if (modelData == undefined) {
+    const { image, cacheable } = processTexture(category, classification);
+    modelData = buildGltfModel("plane", image);
+    if (cacheable) {
+      modelSignCacheMap[category].set(mapKey, modelData);
+    }
   }
 
   return objectToModelPrimitive(
-    item.base.position.x,
-    item.base.position.y,
-    item.base.position.z,
-    item.base.orientation.roll,
-    item.base.orientation.pitch,
-    item.base.orientation.yaw,
-    item.base.dimension.width,
-    item.base.dimension.length,
-    item.base.dimension.height,
+    rawItem.base?.position?.x ?? 0,
+    rawItem.base?.position?.y ?? 0,
+    rawItem.base?.position?.z ?? 0,
+    rawItem.base?.orientation?.roll ?? 0,
+    rawItem.base?.orientation?.pitch ?? 0,
+    rawItem.base?.orientation?.yaw ?? 0,
+    rawItem.base?.dimension?.width ?? 0,
+    rawItem.base?.dimension?.length ?? 0,
+    rawItem.base?.dimension?.height ?? 0,
     "",
-    modelSignCacheMap[category].get(mapKey),
+    modelData,
   );
 };
 
@@ -96,10 +108,11 @@ const buildGltfModel = (
   geometryType: keyof typeof geometries.default,
   imageData: string,
 ): Uint8Array => {
+  const template = geometries.default[geometryType];
   const data = {
-    ...geometries.default[geometryType],
+    ...template,
+    images: [{ uri: imageData }],
   };
-  data.images[0]!.uri = imageData;
   return convertDataURIToBinary(`data:model/gltf+json;base64,${btoa(JSON.stringify(data))}`);
 };
 
@@ -107,21 +120,27 @@ const processTexture = (
   category: DeepRequired<TrafficSignCategory>,
   classification:
     | TrafficSign_MainSign_Classification
-    | TrafficSign_SupplementarySign_Classification,
-): string => {
-  const typeKey = classification.type as number;
-  let image = (images[category] as Record<number, string>)[typeKey] ?? images[category][0];
+    | TrafficSign_SupplementarySign_Classification
+    | undefined,
+): { image: string; cacheable: boolean } => {
+  const typeKey = classification?.type ?? 0;
+  const rawImage = (images[category] as Record<number, string | undefined>)[typeKey];
+  const baseImage = rawImage != undefined && rawImage.length > 0 ? rawImage : images[category][0];
 
-  if (textureHandlerMap[category].has(typeKey)) {
+  if (classification != undefined && textureHandlerMap[category].has(typeKey)) {
     const customization = textureHandlerMap[category].get(typeKey)!;
-    image = drawTrafficSignText(
-      textureBaseCacheMap[category].get(typeKey)!,
+    const rendered = drawTrafficSignText(
+      textureBaseCacheMap[category].get(typeKey),
       customization.getText(classification),
       customization.getOptions(classification),
     );
+    if (rendered != undefined && rendered.length > 0) {
+      return { image: rendered, cacheable: true };
+    }
+    return { image: baseImage, cacheable: false };
   }
 
-  return image;
+  return { image: baseImage, cacheable: true };
 };
 
 const preloadDynamicTexturesByCategory = (category: TrafficSignCategory): HTMLImageElement[] => {
@@ -146,10 +165,15 @@ export const preloadDynamicTextures = (): HTMLImageElement[] => {
 const getTextureMapKey = (
   classification:
     | TrafficSign_MainSign_Classification
-    | TrafficSign_SupplementarySign_Classification,
+    | TrafficSign_SupplementarySign_Classification
+    | undefined,
 ): string => {
-  const tsValue = classification.value as DeepRequired<TrafficSignValue>;
-  return `${classification.type}|${tsValue.value.toString()}`;
+  const rawValue = (classification as { value?: TrafficSignValue | TrafficSignValue[] } | undefined)
+    ?.value;
+  const valuePart = Array.isArray(rawValue)
+    ? rawValue.map((entry) => String(entry.value ?? "")).join(",")
+    : String(rawValue?.value ?? "");
+  return `${String(classification?.type ?? 0)}|${valuePart}`;
 };
 
 const getImage = (file: string): HTMLImageElement => {
