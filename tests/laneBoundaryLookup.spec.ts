@@ -229,4 +229,39 @@ describe("Lane boundary lookup optimization", () => {
     expect(left[0]!.id.value).toBe(1);
     expect(right).toHaveLength(0); // missing boundary gracefully skipped
   });
+
+  it("handles omitted lane centerline without empty triangle list and omitted logical boundary fields", () => {
+    const actualLanes = jest.requireActual<typeof import("@features/lanes")>("@features/lanes");
+    const actualLogicalMeta = jest.requireActual<typeof import("@features/logicallanes/metadata")>(
+      "@features/logicallanes/metadata",
+    );
+    mockedBuildLaneEntity.mockImplementationOnce(actualLanes.buildLaneEntity);
+
+    const b1 = makeBoundary(1, 0);
+    const laneWithoutCenterline = makeLane(100, [1], []);
+    delete (laneWithoutCenterline.classification as { centerline?: unknown }).centerline;
+    const msg = createMessage([laneWithoutCenterline], [b1]);
+    const emitAlert = jest.fn();
+
+    const result = convertGroundTruthToSceneUpdate(
+      createGroundTruthContext(),
+      msg,
+      event,
+      undefined,
+      emitAlert,
+    );
+    expect(emitAlert).not.toHaveBeenCalled();
+    const laneEntity = result.entities?.find((e) => e?.id === "lane_100");
+    expect(laneEntity).toBeDefined();
+    expect(laneEntity?.triangles).toHaveLength(1);
+
+    const logicalMeta = actualLogicalMeta.buildLogicalLaneBoundaryMetadata({
+      passing_rule: 999,
+    } as never);
+    expect(logicalMeta).toEqual([
+      { key: "reference_line_id", value: "" },
+      { key: "physical_boundary_ids", value: "" },
+      { key: "passing_rule", value: "UNKNOWN" },
+    ]);
+  });
 });

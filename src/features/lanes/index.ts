@@ -1,5 +1,11 @@
 import { TriangleListPrimitive, Time } from "@foxglove/schemas";
-import { LaneBoundary, LaneBoundary_Classification_Type, Lane } from "@lichtblick/asam-osi-types";
+import {
+  LaneBoundary,
+  LaneBoundary_Classification_Color,
+  LaneBoundary_Classification_Type,
+  Lane,
+  Lane_Classification_Type,
+} from "@lichtblick/asam-osi-types";
 import {
   pointListToTriangleListPrimitive,
   laneToTriangleListPrimitive,
@@ -51,8 +57,16 @@ export function buildLaneBoundaryEntity(
   });
 
   // Define color and opacity based on OSI classification
-  const rgb = LANE_BOUNDARY_COLOR[osiLaneBoundary.classification.color];
-  const a = LANE_BOUNDARY_OPACITY[osiLaneBoundary.classification.type];
+  const rawBoundaryColor = (osiLaneBoundary as LaneBoundary).classification?.color;
+  const rawBoundaryType = (osiLaneBoundary as LaneBoundary).classification?.type;
+  const rgb =
+    (rawBoundaryColor != undefined
+      ? (LANE_BOUNDARY_COLOR as Partial<typeof LANE_BOUNDARY_COLOR>)[rawBoundaryColor]
+      : undefined) ?? LANE_BOUNDARY_COLOR[LaneBoundary_Classification_Color.UNKNOWN];
+  const a =
+    (rawBoundaryType != undefined
+      ? (LANE_BOUNDARY_OPACITY as Partial<typeof LANE_BOUNDARY_OPACITY>)[rawBoundaryType]
+      : undefined) ?? LANE_BOUNDARY_OPACITY[LaneBoundary_Classification_Type.UNKNOWN];
   const color = { r: rgb.r, g: rgb.g, b: rgb.b, a };
 
   // Set option for dashed lines
@@ -116,11 +130,12 @@ export function buildLaneEntity(
   );
 
   let centerlineTrianglePrimitive: TriangleListPrimitive | undefined;
+  const rawCenterline = (osiLane as Lane).classification?.centerline ?? [];
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-  if (LANE_CENTERLINE_SHOW) {
-    const centerlinePoints = osiLane.classification.centerline.map((point) => {
+  if (LANE_CENTERLINE_SHOW && rawCenterline.length >= 2) {
+    const centerlinePoints = rawCenterline.map((point) => {
       return {
-        position: { x: point.x, y: point.y, z: point.z },
+        position: { x: point.x ?? 0, y: point.y ?? 0, z: point.z ?? 0 },
         width: LANE_CENTERLINE_WIDTH,
         height: 0,
       };
@@ -136,12 +151,30 @@ export function buildLaneEntity(
     );
   }
 
-  let color = LANE_TYPE[osiLane.classification.type];
+  const rawLaneType = (osiLane as Lane).classification?.type;
+  let color =
+    (rawLaneType != undefined
+      ? (LANE_TYPE as Partial<typeof LANE_TYPE>)[rawLaneType]
+      : undefined) ?? LANE_TYPE[Lane_Classification_Type.UNKNOWN];
   if (osiLane.classification.is_host_vehicle_lane) {
     color = LANE_COLOR_HIGHLIGHT;
   }
   if (freeLaneBoundaries.length > 0) {
     color = { ...color, a: FREE_LANE_VISUALIZATION_OPACITY };
+  }
+
+  const triangles: TriangleListPrimitive[] = [
+    laneToTriangleListPrimitive(
+      leftLaneBoundaries,
+      rightLaneBoundaries,
+      color,
+      LANE_VISUALIZATION_WIDTH,
+      freeLaneBoundaries,
+      FREE_LANE_VISUALIZATION_WIDTH,
+    ),
+  ];
+  if (centerlineTrianglePrimitive != undefined) {
+    triangles.push(centerlineTrianglePrimitive);
   }
 
   return {
@@ -150,17 +183,7 @@ export function buildLaneEntity(
     id: generateSceneEntityId(PREFIX_LANE, osiLane.id.value),
     lifetime: { sec: 0, nsec: 0 },
     frame_locked: true,
-    triangles: [
-      laneToTriangleListPrimitive(
-        leftLaneBoundaries,
-        rightLaneBoundaries,
-        color,
-        LANE_VISUALIZATION_WIDTH,
-        freeLaneBoundaries,
-        FREE_LANE_VISUALIZATION_WIDTH,
-      ),
-      centerlineTrianglePrimitive,
-    ],
+    triangles,
     metadata: buildLaneMetadata(osiLane),
   };
 }

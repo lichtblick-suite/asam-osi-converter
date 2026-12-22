@@ -72,20 +72,26 @@ export function buildLogicalLaneMetadata(logical_lane: DeepRequired<LogicalLane>
 export function buildLogicalLaneBoundaryMetadata(
   logical_lane_boundary: DeepRequired<LogicalLaneBoundary>,
 ): KeyValuePair[] {
+  const rawBoundary = logical_lane_boundary as LogicalLaneBoundary;
+  const refLineId = rawBoundary.reference_line_id?.value;
+  const passingRule =
+    (rawBoundary.passing_rule != undefined
+      ? (LogicalLaneBoundary_PassingRule[rawBoundary.passing_rule] as string | undefined)
+      : undefined) ?? LogicalLaneBoundary_PassingRule[LogicalLaneBoundary_PassingRule.UNKNOWN];
   const metadata: KeyValuePair[] = [
     {
       key: "reference_line_id",
-      value: logical_lane_boundary.reference_line_id.value.toString(),
+      value: refLineId != undefined ? String(refLineId) : "",
     },
     {
       key: "physical_boundary_ids",
-      value: logical_lane_boundary.physical_boundary_id
-        .map((reference) => reference.value)
+      value: (rawBoundary.physical_boundary_id ?? [])
+        .map((reference) => reference.value ?? "")
         .join(", "),
     },
     {
       key: "passing_rule",
-      value: LogicalLaneBoundary_PassingRule[logical_lane_boundary.passing_rule],
+      value: passingRule,
     },
   ];
 

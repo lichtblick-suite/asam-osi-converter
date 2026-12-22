@@ -40,6 +40,7 @@ import {
   OSISceneEntities,
   OSISceneEntitiesUpdateFlags,
   GroundTruthContext,
+  TopicGeometryCacheKeys,
 } from "./types";
 
 import {
@@ -254,6 +255,99 @@ function buildSceneEntities(
   };
 }
 
+const MAX_GEOMETRY_CACHE_TOPICS = 8;
+const MAX_FRAME_CACHE_CONFIGS = 16;
+
+function buildConfigSignature(config: GroundTruthPanelSettings): string {
+  const defaultModelPath = (config as Partial<GroundTruthPanelSettings>).defaultModelPath ?? "";
+  return `${config.caching ? "1" : "0"}|${config.showAxes ? "1" : "0"}|${config.showPhysicalLanes ? "1" : "0"}|${config.showLogicalLanes ? "1" : "0"}|${config.showReferenceLines ? "1" : "0"}|${config.showBoundingBox ? "1" : "0"}|${config.show3dModels ? "1" : "0"}|${defaultModelPath}`;
+}
+
+function getLruCache<V>(cache: Map<string, V>, key: string): V | undefined {
+  const value = cache.get(key);
+  if (value != undefined) {
+    cache.delete(key);
+    cache.set(key, value);
+  }
+  return value;
+}
+
+function setLruCache<V>(cache: Map<string, V>, key: string, value: V, maxEntries: number): void {
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= maxEntries) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey != undefined) {
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, value);
+}
+
+function scopeGeometryKey(topic: string, key: string): string {
+  return topic.length > 0 ? `${topic}\u0000${key}` : key;
+}
+
+function clearTopicGeometryCaches(ctx: GroundTruthContext, topic: string): void {
+  const topicKeys = ctx.topicGeometryCacheKeys.get(topic);
+  if (topicKeys == undefined) {
+    return;
+  }
+  if (topicKeys.laneBoundary != undefined) {
+    ctx.laneBoundaryCache.delete(topicKeys.laneBoundary);
+  }
+  if (topicKeys.lane != undefined) {
+    ctx.laneCache.delete(topicKeys.lane);
+  }
+  if (topicKeys.logicalLaneBoundary != undefined) {
+    ctx.logicalLaneBoundaryCache.delete(topicKeys.logicalLaneBoundary);
+  }
+  if (topicKeys.logicalLane != undefined) {
+    ctx.logicalLaneCache.delete(topicKeys.logicalLane);
+  }
+  ctx.topicGeometryCacheKeys.delete(topic);
+}
+
+function getTopicGeometryCache(
+  ctx: GroundTruthContext,
+  topic: string,
+  cache: Map<string, PartialSceneEntity[]>,
+  scopedKey: string,
+): PartialSceneEntity[] | undefined {
+  const cached = cache.get(scopedKey);
+  if (cached != undefined) {
+    getLruCache(ctx.topicGeometryCacheKeys, topic);
+  }
+  return cached;
+}
+
+function setTopicGeometryCache(
+  ctx: GroundTruthContext,
+  topic: string,
+  field: keyof TopicGeometryCacheKeys,
+  cache: Map<string, PartialSceneEntity[]>,
+  scopedKey: string,
+  entities: PartialSceneEntity[],
+): void {
+  let topicKeys = getLruCache(ctx.topicGeometryCacheKeys, topic);
+  if (topicKeys == undefined) {
+    if (ctx.topicGeometryCacheKeys.size >= MAX_GEOMETRY_CACHE_TOPICS) {
+      const oldestTopic = ctx.topicGeometryCacheKeys.keys().next().value;
+      if (oldestTopic != undefined) {
+        clearTopicGeometryCaches(ctx, oldestTopic);
+      }
+    }
+    topicKeys = {};
+    ctx.topicGeometryCacheKeys.set(topic, topicKeys);
+  }
+  const previousKey = topicKeys[field];
+  if (previousKey != undefined && previousKey !== scopedKey) {
+    cache.delete(previousKey);
+  }
+  cache.set(scopedKey, entities);
+  topicKeys[field] = scopedKey;
+}
+
 function normalizeGroundTruthArrays(osiGroundTruth: GroundTruth): GroundTruth {
   if (
     osiGroundTruth.moving_object != undefined &&
@@ -344,40 +438,23 @@ export function convertGroundTruthToSceneUpdate(
   }
 
   const config = (event?.topicConfig as GroundTruthPanelSettings | undefined) ?? DEFAULT_CONFIG;
+  const topic = event?.topic ?? "";
 
-  // Deletion tracking (previous-frame entity ids + config signature) must be
-  // isolated per consumer. A single converter instance is shared across every
-  // panel subscribed to this schema (e.g. the 3D and Image panels both consume
-  // SensorView), but each panel renders into its own scene. `config` is the
-  // panel's stable `topicConfig` object (or the shared `DEFAULT_CONFIG`), so it
-  // is a safe per-consumer key. Sharing one state lets the first panel to
-  // convert consume a deletion, leaving the others showing a stale entity.
-  const state = getConsumerState(ctx, config);
+  // Deletion tracking (previous-frame entity ids) must be isolated per
+  // (consumer panel, topic). A single converter instance is shared across every
+  // panel and every topic subscribed to this schema (e.g. the 3D and Image
+  // panels consuming SensorView, or two SensorView topics in one recording).
+  // Keying by `(config, topic)` isolates each `(panel, topic)` scene so one
+  // stream never consumes or emits spurious deletions for another.
+  const state = getConsumerState(ctx, config, topic);
 
-  // Cache signature ties caches to settings so data is not reused across different panel settings
-  const configSignature = JSON.stringify({
-    caching: config.caching,
-    showAxes: config.showAxes,
-    showPhysicalLanes: config.showPhysicalLanes,
-    showLogicalLanes: config.showLogicalLanes,
-    showReferenceLines: config.showReferenceLines,
-    showBoundingBox: config.showBoundingBox,
-    show3dModels: config.show3dModels,
-    defaultModelPath: config.defaultModelPath,
-  });
-
-  // Reset caches if configuration changed
-  if (configSignature !== state.previousConfigSignature) {
-    laneBoundaryCache.clear();
-    laneCache.clear();
-    logicalLaneBoundaryCache.clear();
-    logicalLaneCache.clear();
-    ctx.groundTruthFrameCache.clear();
-  }
-
-  state.previousConfig = config;
-  state.previousConfigSignature = configSignature;
+  // Cache signature ties frame-cache buckets to settings without allocating via JSON.stringify.
+  const configSignature = buildConfigSignature(config);
   const caching = config.caching;
+
+  if (!caching) {
+    clearTopicGeometryCaches(ctx, topic);
+  }
 
   // Deletions logic (comparing previous step's entities with current step's entities).
   //
@@ -477,10 +554,10 @@ export function convertGroundTruthToSceneUpdate(
   // Respect `caching=false` by skipping frame-level cache reads/writes entirely.
   let frameCache: WeakMap<GroundTruth, PartialSceneEntity[]> | undefined;
   if (caching) {
-    frameCache = ctx.groundTruthFrameCache.get(configSignature);
+    frameCache = getLruCache(ctx.groundTruthFrameCache, configSignature);
     if (!frameCache) {
       frameCache = new WeakMap();
-      ctx.groundTruthFrameCache.set(configSignature, frameCache);
+      setLruCache(ctx.groundTruthFrameCache, configSignature, frameCache, MAX_FRAME_CACHE_CONFIGS);
     }
 
     // Frame-level cache check before converting/building anything
@@ -503,7 +580,8 @@ export function convertGroundTruthToSceneUpdate(
       logicalLanes: true,
     };
 
-    // Cache reuse (lanes and lane boundaries)
+    // Cache reuse (lanes and lane boundaries), scoped per topic so overlapping IDs
+    // across distinct topics never poison each other.
     let laneBoundaryCacheKey: string | undefined;
     let laneCacheKey: string | undefined;
     let logicalLaneBoundaryCacheKey: string | undefined;
@@ -512,44 +590,77 @@ export function convertGroundTruthToSceneUpdate(
     if (caching) {
       // Physical lane boundaries
       if (config.showPhysicalLanes) {
-        laneBoundaryCacheKey = createLaneBoundaryCacheKey(osiGroundTruthReq.lane_boundary);
-        if (laneBoundaryCache.has(laneBoundaryCacheKey)) {
-          sceneEntities.push(...laneBoundaryCache.get(laneBoundaryCacheKey)!);
+        laneBoundaryCacheKey = scopeGeometryKey(
+          topic,
+          createLaneBoundaryCacheKey(osiGroundTruthReq.lane_boundary),
+        );
+        const cachedBoundaries = getTopicGeometryCache(
+          ctx,
+          topic,
+          laneBoundaryCache,
+          laneBoundaryCacheKey,
+        );
+        if (cachedBoundaries != undefined) {
+          sceneEntities.push(...cachedBoundaries);
           updateFlags.laneBoundaries = false;
         }
       }
 
       // Physical lanes
       if (config.showPhysicalLanes) {
-        laneCacheKey = createRenderedPhysicalLaneCacheKey(osiGroundTruthReq.lane);
+        laneCacheKey = scopeGeometryKey(
+          topic,
+          createRenderedPhysicalLaneCacheKey(osiGroundTruthReq.lane),
+        );
         // Lane geometry depends on boundary geometry. Reuse lane cache only if
         // boundaries were also reused from cache in this frame.
-        if (!updateFlags.laneBoundaries && laneCache.has(laneCacheKey)) {
-          sceneEntities.push(...laneCache.get(laneCacheKey)!);
-          updateFlags.lanes = false;
+        if (!updateFlags.laneBoundaries) {
+          const cachedLanes = getTopicGeometryCache(ctx, topic, laneCache, laneCacheKey);
+          if (cachedLanes != undefined) {
+            sceneEntities.push(...cachedLanes);
+            updateFlags.lanes = false;
+          }
         }
       }
 
       // Logical lane boundaries
       if (config.showLogicalLanes) {
-        logicalLaneBoundaryCacheKey = createLaneBoundaryCacheKey(
-          osiGroundTruthReq.logical_lane_boundary,
+        logicalLaneBoundaryCacheKey = scopeGeometryKey(
+          topic,
+          createLaneBoundaryCacheKey(osiGroundTruthReq.logical_lane_boundary),
         );
-        if (logicalLaneBoundaryCache.has(logicalLaneBoundaryCacheKey)) {
-          sceneEntities.push(...logicalLaneBoundaryCache.get(logicalLaneBoundaryCacheKey)!);
+        const cachedLogicalBoundaries = getTopicGeometryCache(
+          ctx,
+          topic,
+          logicalLaneBoundaryCache,
+          logicalLaneBoundaryCacheKey,
+        );
+        if (cachedLogicalBoundaries != undefined) {
+          sceneEntities.push(...cachedLogicalBoundaries);
           updateFlags.logicalLaneBoundaries = false;
         }
       }
 
       // Logical lanes
       if (config.showLogicalLanes) {
-        logicalLaneCacheKey = createLaneCacheKey(osiGroundTruthReq.logical_lane);
+        logicalLaneCacheKey = scopeGeometryKey(
+          topic,
+          createLaneCacheKey(osiGroundTruthReq.logical_lane),
+        );
         // Logical lane geometry depends on logical boundary geometry. Reuse
         // logical lane cache only if logical boundaries were also reused from
         // cache in this frame.
-        if (!updateFlags.logicalLaneBoundaries && logicalLaneCache.has(logicalLaneCacheKey)) {
-          sceneEntities.push(...logicalLaneCache.get(logicalLaneCacheKey)!);
-          updateFlags.logicalLanes = false;
+        if (!updateFlags.logicalLaneBoundaries) {
+          const cachedLogicalLanes = getTopicGeometryCache(
+            ctx,
+            topic,
+            logicalLaneCache,
+            logicalLaneCacheKey,
+          );
+          if (cachedLogicalLanes != undefined) {
+            sceneEntities.push(...cachedLogicalLanes);
+            updateFlags.logicalLanes = false;
+          }
         }
       }
     }
@@ -582,22 +693,39 @@ export function convertGroundTruthToSceneUpdate(
       ...referenceLines,
     );
 
-    // Update caches
+    // Update per-topic LRU geometry caches (1 active key per topic, bounded across topics)
     if (caching && updateFlags.laneBoundaries && laneBoundaryCacheKey) {
-      laneBoundaryCache.clear();
-      laneBoundaryCache.set(laneBoundaryCacheKey, laneBoundaries);
+      setTopicGeometryCache(
+        ctx,
+        topic,
+        "laneBoundary",
+        laneBoundaryCache,
+        laneBoundaryCacheKey,
+        laneBoundaries,
+      );
     }
     if (caching && updateFlags.lanes && laneCacheKey) {
-      laneCache.clear();
-      laneCache.set(laneCacheKey, lanes);
+      setTopicGeometryCache(ctx, topic, "lane", laneCache, laneCacheKey, lanes);
     }
     if (caching && updateFlags.logicalLaneBoundaries && logicalLaneBoundaryCacheKey) {
-      logicalLaneBoundaryCache.clear();
-      logicalLaneBoundaryCache.set(logicalLaneBoundaryCacheKey, logicalLaneBoundaries);
+      setTopicGeometryCache(
+        ctx,
+        topic,
+        "logicalLaneBoundary",
+        logicalLaneBoundaryCache,
+        logicalLaneBoundaryCacheKey,
+        logicalLaneBoundaries,
+      );
     }
     if (caching && updateFlags.logicalLanes && logicalLaneCacheKey) {
-      logicalLaneCache.clear();
-      logicalLaneCache.set(logicalLaneCacheKey, logicalLanes);
+      setTopicGeometryCache(
+        ctx,
+        topic,
+        "logicalLane",
+        logicalLaneCache,
+        logicalLaneCacheKey,
+        logicalLanes,
+      );
     }
 
     // Store GroundTruth frame cache
