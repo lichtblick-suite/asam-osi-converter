@@ -53,9 +53,7 @@ Commits are validated by commitlint via the Husky `commit-msg` hook.
 ## Release process
 
 1. Audit dependencies: `yarn audit --summary`
-2. Bump version in `package.json`
-3. Commit and push
-4. Tag: `git tag -s -a v<version> -m "Release v<version>"`
-5. Push tag: `git push origin v<version>`
+2. Bump `"version"` in `package.json`, commit, and push to `main`
+3. Trigger **Actions → release → Run workflow**, select branch **`main`**, and confirm the version from `package.json`
 
-The GitHub Actions workflow builds the `.foxe` file and creates a release automatically.
+The GitHub Actions workflow creates the `v<version>` tag, updates `CHANGELOG.md` via `git-cliff`, builds the `.foxe` file, runs ScanCode, and publishes the GitHub Release automatically.

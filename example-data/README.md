@@ -1,6 +1,6 @@
 # Create ASAM OSI MCAP files
 
-The [multi trace format definition](https://github.com/OpenSimulationInterface/open-simulation-interface/pull/841) is implemented in the [ASAM OSI Utilities](https://github.com/Lichtblick-Suite/asam-osi-utilities/tree/main/examples) where you can use the `convert_osi2mcap` example to convert a standard compliant `.osi` trace to an mcap trace.
+The [multi trace format definition](https://github.com/OpenSimulationInterface/open-simulation-interface/pull/841) is implemented in the [ASAM OSI Utilities](https://github.com/Lichtblick-Suite/asam-osi-utilities/tree/main/cpp/examples) where you can use the `convert_osi2mcap` example to convert a standard compliant `.osi` trace to an mcap trace.
 You can use e.g. esmini to create `.osi` trace files.
 Take a look at the [OpenMSL actions](https://github.com/openMSL/sl-1-0-sensor-model-repository-template/tree/main/test/integration/003_output_osi_fields) how to run a complete co-simulation.
 
@@ -62,3 +62,33 @@ lichtblick --allow-file-access-from-files
 ```
 
 The [Milk Truck](https://github.com/KhronosGroup/glTF-Sample-Models/tree/main/2.0/CesiumMilkTruck) model has been taken from [Khronos glTF Examples](https://github.com/KhronosGroup/glTF-Sample-Models/tree/main/2.0).
+
+### Intersection
+
+**File Name:** [intersection.mcap](intersection.mcap)
+
+Full intersection scenario with physical lanes, free lane boundaries, logical lanes, reference lines, and moving objects.
+
+### Moving Host with Stop Line Variations
+
+**File Name:** [MovingHostWithStopLineVariations.mcap](MovingHostWithStopLineVariations.mcap)
+
+Tests multiple stop-line road marking poses and dimensions around a moving host vehicle.
+
+### Disappearing Vehicle
+
+**File Name:** [disappearingVehicle.mcap](disappearingVehicle.mcap)
+
+Tests entity lifecycle deletion (`SceneEntityDeletion.MATCHING_ID`) when a moving vehicle leaves the ground truth data mid-recording.
+
+### SensorData Detected Lane Boundaries
+
+**File Name:** [sensorDataDetectedLaneBoundaries.mcap](sensorDataDetectedLaneBoundaries.mcap)
+
+Contains both `/PMSF.SensorView` (`osi3.SensorView`) and `/PMSF.SensorData` (`osi3.SensorData`) streams for testing detected lane boundary visualization and the `global → ego_vehicle_bb_center → ego_vehicle_rear_axle → virtual_mounting_position` transform chain.
+
+### Brake and Indicator Lights
+
+**File Name:** [testBrakeAndIndicatorLights.mcap](testBrakeAndIndicatorLights.mcap)
+
+Exercises vehicle `light_state` rendering for brake lights (`OFF`, `NORMAL`) and indicator lights (`OFF`, `LEFT`).

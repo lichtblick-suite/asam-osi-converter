@@ -63,7 +63,7 @@ This is a **Lichtblick extension** that registers message converters to transfor
 - `scene.ts`: Scene entity management, ID generation, entity diffing
 - `math.ts`: Mathematical transformations (Euler to quaternion, etc.)
 - `helper.ts`: Color codes, timestamp conversion, path utilities
-- `hashing.ts`: Entity hashing for change detection
+- `cacheKeys.ts`: Order-preserving cache keys for lanes and lane boundaries
 
 **Config** (`src/config/`)
 - `constants.ts`: All visualization constants (colors, sizes, materials) organized by feature
@@ -84,9 +84,9 @@ Converters follow this structure:
 4. Track entity lifecycle (additions/deletions) for efficient updates
 5. Return SceneUpdate or FrameTransforms schema
 
-The converter function is returned as a closure that captures the `GroundTruthContext` — this context persists across frames and holds caches, previous entity ID sets, and the last known panel config. It is created once per `register*Converter()` call.
+The converter function is returned as a closure that captures the `GroundTruthContext` — this context persists across frames and holds caches and per-`(panel, topic)` previous entity ID sets. It is created once per `register*Converter()` call.
 
-**SensorView** delegates to the GroundTruth converter using `msg.global_ground_truth`. **SensorData** is currently limited — it only renders detected lane boundaries and displays a "not supported yet" text label.
+**SensorView** delegates to the GroundTruth converter using `msg.global_ground_truth`. **SensorData** renders detected lane boundaries (emitting an informational `emitAlert` notice) and produces `FrameTransforms` from `mounting_position` plus embedded `sensor_view[].global_ground_truth` when present.
 
 Panel settings flow into the converter via `event.topicConfig` (typed as `GroundTruthPanelSettings`). Converters fall back to `DEFAULT_CONFIG` when `topicConfig` is undefined.
 
@@ -124,16 +124,14 @@ Prefer these aliases for imports. They're configured in `tsconfig.json`, `jest.c
 
 ### Caching System
 The `GroundTruthContext` holds several layers of caches to avoid redundant work:
-- **Frame cache** (`groundTruthFrameCache`): `Map<configSignature, WeakMap<GroundTruth, entities>>` — skips full conversion if the same message object is seen again
-- **Lane/boundary caches**: keyed by hash of entity IDs (via `hashLanes` / `hashLaneBoundaries`) — reuses rendered entities when the set of lane IDs hasn't changed
-- **Model cache**: keyed by `defaultModelPath + model_reference` — reuses loaded 3D model primitives
-
-All caches are cleared whenever panel settings change (detected by comparing JSON-stringified config signatures).
+- **Frame cache** (`groundTruthFrameCache`): bounded LRU `Map<configSignature, WeakMap<GroundTruth, entities>>` (up to 16 configs) — skips full conversion if the same message object is seen again with the same config
+- **Lane/boundary caches**: per-topic bounded LRU maps (up to 8 topics, 1 active key per topic) keyed by topic-scoped order-preserving ID strings (`createLaneCacheKey`, `createRenderedPhysicalLaneCacheKey`, `createLaneBoundaryCacheKey`) — reuses rendered entities across frames without cross-topic collisions, and flushes a topic's entries when `caching` is disabled
+- **3D model caching**: handled by Lichtblick's `ThreeDeeRender` (`ModelCache` + `RenderableModels`) by `url`; embedded traffic sign/light glTF payloads are cached as `Uint8Array` buffers per feature module
 
 ### Color Management
 - Use `ColorCode(name, opacity)` from `@utils/helper` for consistent colors
 - All visualization colors defined in `src/config/constants.ts`
-- Organized by feature (e.g., `MOVING_OBJECT_COLOR`, `LANE_BOUNDARY_TYPE`)
+- Organized by feature (e.g., `MOVING_OBJECT_COLOR`, `LANE_BOUNDARY_COLOR`)
 
 ### Type Safety
 - Use `DeepRequired<T>` from `ts-essentials` to cast OSI types for processing — this satisfies TypeScript but does not validate at runtime; actual field presence is not guaranteed
@@ -146,6 +144,23 @@ All caches are cleared whenever panel settings change (detected by comparing JSO
 - Mock OSI objects using double cast: `{ id: { value: 0 }, ... } as unknown as DeepRequired<MovingObject>`
 - Mock feature modules with `jest.mock("@features/trafficsigns", () => ({ preloadDynamicTextures: jest.fn() }))`
 - Use `beforeEach()` for cache/mock cleanup between tests
+
+### End-to-End Verification with Playwright (Quality Gate)
+Unit and regression tests alone are not sufficient for visualization, converter, caching, or panel-settings changes. Before merging a PR that affects runtime behavior or rendering, run an end-to-end check in the real Lichtblick desktop app via Playwright (`_electron.launch`) and verify both logs and rendered visuals:
+
+1. **Install the built extension** into local Lichtblick with `yarn local-install`.
+2. **Launch Lichtblick via Playwright** passing the `.mcap` trace path as a CLI argument (add `--allow-file-access-from-files` when testing local `file://` glTF/GLB 3D models).
+3. **Choose representative traces**:
+   - Test existing recordings in `example-data/*.mcap` (and any real traces relevant to the change).
+   - For targeted edge cases (e.g. multi-topic isolation, omitted optional fields, multiple objects sharing `model_reference`, supplementary signs), generate standard chunked MCAP v0 fixtures using the OSI `FileDescriptorSet` — place `MessageIndex` records in the **Data** section immediately after each `Chunk` and before `DataEnd`, never in the `Summary` section.
+4. **Drive the 3D panel UI reliably**:
+   - Open settings via the **3D panel toolbar Settings gear button** (`button[title="Settings"]`); clicking `[data-testid="panel-settings-left"]` before selecting a panel shows `"Select a panel to edit its settings."`
+   - Topics start hidden: toggle visibility using a **real Playwright click** (`page.mouse.click` / `.click()`, not synthetic DOM `dispatchEvent` on an SVG) on the topic row's `span[title="Toggle visibility"]` inside the left settings sidebar.
+   - Scope topic-setting edits (`Show 3D Models`, `Default 3D Model Path`, `Caching`, etc.) to controls on the same horizontal row as the setting label so panel-level fields (like `Title`) are not modified.
+   - Advance playback (`[data-testid="play-button"]`) to exercise multi-frame caching, async canvas texture decoding, and `SceneEntityDeletion` lifecycles.
+5. **Required quality criteria (both must pass)**:
+   - **Zero unexpected alerts or errors**: inspect `[data-testid="alerts-left"]` and capture `pageerror` / console `error` events.
+   - **Visual inspection of screenshots is mandatory**: capture screenshots of the 3D viewport and visually inspect them to verify that objects, poses, orientations, 3D models, traffic sign/light textures, lane shading, transform frames, and entity deletions actually render accurately. Zero console errors alone is not proof that visuals are correct.
 
 ### Error Handling
 - All converters wrap main logic in `try/catch`, log with `console.error`, and return an empty `SceneUpdate` on failure — never propagate exceptions
@@ -186,12 +201,10 @@ Commits are validated by commitlint via the Husky `commit-msg` hook.
 
 1. Audit dependencies: `yarn audit --summary`
 2. Upgrade if needed: `yarn outdated` then `yarn upgrade`
-3. Bump version in `package.json`
-4. Commit and push changes
-5. Tag release: `git tag -s -a v<version> -m "Release v<version>"`
-6. Push tag: `git push origin v<version>`
+3. Bump version in `package.json`, commit, and push to `main`
+4. Trigger **Actions → release → Run workflow** (`workflow_dispatch`), select branch **`main`**, and confirm the version from `package.json`
 
-The GitHub Actions workflow builds the `.foxe` extension file and creates a release automatically.
+The GitHub Actions workflow creates the `v<version>` tag, updates `CHANGELOG.md` via `git-cliff`, packages the `.foxe` extension, runs ScanCode, and creates the GitHub Release automatically.
 
 ## Lichtblick SDK
 
