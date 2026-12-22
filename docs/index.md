@@ -16,7 +16,7 @@ A [Lichtblick](https://github.com/Lichtblick-Suite/lichtblick) extension that co
 | `osi3.SensorView` | `foxglove.SceneUpdate` | Scene via embedded ground truth |
 | `osi3.SensorView` | `foxglove.FrameTransforms` | Frame transforms via embedded ground truth |
 | `osi3.SensorData` | `foxglove.SceneUpdate` | Detected lane boundaries (limited) |
-| `osi3.SensorData` | `foxglove.FrameTransforms` | Sensor mounting position transform |
+| `osi3.SensorData` | `foxglove.FrameTransforms` | Ego vehicle hierarchy (when embedded `sensor_view[].global_ground_truth` is present) and virtual sensor mounting transform |
 
 ## Quick start
 

@@ -12,23 +12,24 @@ This page describes the end-to-end conversion flow for `osi3.GroundTruth → fox
 
 The converter reads panel settings from `event.topicConfig` (typed as `GroundTruthPanelSettings`). If no config is provided, it falls back to `DEFAULT_CONFIG`.
 
-A **config signature** (JSON-stringified config) is computed. If the signature differs from the previous frame, all caches are invalidated. The signature and the deletion-tracking state are held **per consumer** (per subscribing panel) — see [Multi-panel behavior](caching.md#multi-panel-behavior).
+A lightweight **config signature** string (`buildConfigSignature`) selects the matching bucket in the bounded frame cache without clearing other panels' caches. If `caching` is `false`, that topic's geometry cache entries are cleared and caches are bypassed. Deletion-tracking state is held **per `(consumer panel, topic)`** (`ctx.consumerStates`) — see [Multi-panel behavior](caching.md#multi-panel-behavior).
 
 ### 2. Host vehicle resolution
 
 The host vehicle is identified by `message.host_vehicle_id.value`. If absent, a fallback from the SensorView wrapper is used. Warnings are emitted via `emitAlert()` for:
 
-- Missing host vehicle ID (both sources)
-- Host vehicle ID not found in `moving_object` array
+- Fallback to `SensorView.host_vehicle_id` when `GroundTruth.host_vehicle_id` is absent
 - Divergence between GroundTruth and SensorView host vehicle IDs
 
-### 3. Frame cache check
+Missing or unfound host vehicle IDs are reported by the `FrameTransforms` converter (see [Frame Transforms](frame-transforms.md)).
 
-If caching is enabled, the converter checks a `WeakMap<GroundTruth, entities>` keyed by config signature. If the exact same message object was already converted with the same config, the cached result is returned immediately.
+### 3. Deletion detection
 
-### 4. Deletion detection
+For each entity type, the converter compares current-frame entity IDs against a stored `Set<number>` from the previous frame. Missing IDs generate `SceneEntityDeletion` entries with the current timestamp. These sets are held **per `(consumer panel, topic)`** (`ctx.consumerStates`), so each panel and topic tracks its own scene — see [Multi-panel behavior](caching.md#multi-panel-behavior). Toggleable categories (lanes, logical lanes, reference lines) additionally emit deletions for the current data IDs while hidden, so turning a category off clears it regardless of previous-frame tracking.
 
-For each entity type, the converter compares current-frame entity IDs against a stored `Set<number>` from the previous frame. Missing IDs generate `SceneEntityDeletion` entries with the current timestamp. These sets are held **per consumer** (`ctx.consumerStates`), so each panel tracks its own scene — see [Multi-panel behavior](caching.md#multi-panel-behavior). Toggleable categories (lanes, logical lanes, reference lines) additionally emit deletions for the current data IDs while hidden, so turning a category off clears it regardless of previous-frame tracking.
+### 4. Frame cache check
+
+If caching is enabled, the converter checks a `WeakMap<GroundTruth, entities>` keyed by config signature. If the exact same message object was already converted with the same config, the cached entities are returned immediately together with the per-consumer deletions computed in step 3.
 
 ### 5. Entity building
 
@@ -49,10 +50,10 @@ Entities are built by feature modules in this order:
 
 ### 6. Geometry cache reuse
 
-Lane and boundary entities are expensive to rebuild. The converter uses geometry-aware caching:
+Lane and boundary entities are expensive to rebuild. The converter uses geometry-aware caching scoped per topic:
 
 ```
-Compute hash of lane_boundary IDs
+Compute topic-scoped order-preserving key for lane_boundary IDs
   → If cached, reuse lane boundary entities (skip rebuild)
   → If boundaries unchanged, check lane cache too
   → Same logic for logical lanes/boundaries
@@ -60,13 +61,12 @@ Compute hash of lane_boundary IDs
 
 See [Caching](caching.md) for details.
 
-### 7. State update
+### 7. Cache update
 
-After building entities:
+After building entities (when `caching` is enabled):
 
-- Update the per-consumer `previousXyzIds` sets for next frame's deletion detection
-- Store current config and config signature
-- Populate frame cache and geometry caches
+- Update the topic's active geometry cache entries (replacing any prior ID key for that topic)
+- Store the assembled entity list in the frame cache (`WeakMap` for the current `configSignature`)
 
 ### 8. Return
 

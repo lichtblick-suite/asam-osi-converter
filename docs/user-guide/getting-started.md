@@ -14,13 +14,7 @@ For general information about Lichtblick extensions, see the [Lichtblick Extensi
 
 ## Opening OSI data
 
-Open a file or stream that follows the ASAM OSI standard. The extension supports OSI messages encoded in MCAP format.
-
-:::warning[MCAP format draft]
-
-Current ASAM OSI [tracefile formats](https://opensimulationinterface.github.io/osi-antora-generator/asamosi/latest/interface/architecture/trace_file_formats.html) do not yet include the official MCAP Multitrace Format. You can use the [ASAM OSI Utilities](https://github.com/Lichtblick-Suite/asam-osi-utilities/blob/main/cpp/examples/convert_osi2mcap.cpp) to create OSI MCAP traces according to the current [specification draft](https://github.com/OpenSimulationInterface/open-simulation-interface/pull/841).
-
-:::
+Open a file or stream that follows the ASAM OSI standard. The extension reads OSI messages from [MCAP trace files](https://opensimulationinterface.github.io/osi-antora-generator/asamosi/latest/interface/architecture/trace_file_formats.html) — the multi-channel trace format specified since OSI v3.8.0-rc1. You can create compliant MCAP traces using the [ASAM OSI Utilities](https://github.com/Lichtblick-Suite/asam-osi-utilities/tree/main/cpp/examples).
 
 ## Development
 

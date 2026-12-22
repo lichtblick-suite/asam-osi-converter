@@ -4,7 +4,7 @@ sidebar_position: 2
 
 # Logical Lanes
 
-You can find more information about logical lanes and its metadata from ASAM OSI standards: [osi3::LogicalLane Struct Reference](https://www.asam.net/static_downloads/ASAM_OSI_reference-documentation_v3.5.0/structosi3_1_1LogicalLane.html)
+You can find more information about logical lanes and its metadata from ASAM OSI standards: [osi3::LogicalLane Struct Reference](https://opensimulationinterface.github.io/osi-antora-generator/asamosi/latest/gen/structosi3_1_1LogicalLane.html)
 
 ## Colors
 
@@ -16,7 +16,7 @@ You can find more information about logical lanes and its metadata from ASAM OSI
 
 # Logical Lane Boundaries
 
-You can find more information about logical lane boundaries and its metadata from ASAM OSI standards: [osi3::LogicalLaneBoundary Struct Reference](https://www.asam.net/static_downloads/ASAM_OSI_reference-documentation_v3.5.0/structosi3_1_1LogicalLaneBoundary.html)
+You can find more information about logical lane boundaries and its metadata from ASAM OSI standards: [osi3::LogicalLaneBoundary Struct Reference](https://opensimulationinterface.github.io/osi-antora-generator/asamosi/latest/gen/structosi3_1_1LogicalLaneBoundary.html)
 
 ## Colors
 

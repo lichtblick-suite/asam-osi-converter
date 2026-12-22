@@ -27,7 +27,7 @@ src/
 │   ├── scene.ts                # Entity ID generation, deletion tracking
 │   ├── math.ts                 # Quaternion math, Euler conversions
 │   ├── helper.ts               # Colors, timestamps, path utilities
-│   └── hashing.ts              # Entity hashing for cache keys
+│   └── cacheKeys.ts            # Order-preserving cache keys for lanes and boundaries
 └── config/
     ├── constants.ts            # Colors, sizes, materials by feature
     ├── entityPrefixes.ts       # String prefixes for entity IDs
@@ -65,7 +65,7 @@ Converters are registered as [Lichtblick message converters](https://lichtblick-
 ## Converter delegation
 
 - **SensorView**: Extracts `msg.global_ground_truth` and delegates to the GroundTruth converter
-- **SensorData**: Limited implementation — only renders detected lane boundaries and displays a "not supported yet" text label
+- **SensorData**: Limited `SceneUpdate` implementation — renders detected lane boundaries and emits an informational `emitAlert` notice; `FrameTransforms` produces ego transforms from embedded `sensor_view[].global_ground_truth` (when present) plus the virtual mounting position transform
 
 ## Entity ID convention
 

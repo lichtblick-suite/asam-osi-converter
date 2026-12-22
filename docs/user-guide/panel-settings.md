@@ -27,7 +27,7 @@ Panel UI → event.topicConfig (typed as GroundTruthPanelSettings)
          → falls back to DEFAULT_CONFIG when topicConfig is undefined
 ```
 
-Settings changes trigger **full cache invalidation** — all cached lane geometry, boundaries, and models are discarded and rebuilt on the next frame.
+Settings changes switch the panel's config signature so the frame is re-converted under the new settings without discarding other panels' caches.
 
 ## Visibility toggles
 
@@ -35,7 +35,7 @@ Settings changes trigger **full cache invalidation** — all cached lane geometr
 - **Logical lanes** (`showLogicalLanes`): Controls rendering of `LogicalLane` and `LogicalLaneBoundary` entities. Off by default since these can be visually dense.
 - **Reference lines** (`showReferenceLines`): Controls rendering of `ReferenceLine` entities.
 - **Bounding boxes** (`showBoundingBox`): Toggles the wireframe cube around moving objects, stationary objects, and traffic lights.
-- **3D models** (`show3dModels`): When enabled, the converter loads glTF/GLB models from disk using `defaultModelPath + model_reference`. Models are cached in memory after first load.
+- **3D models** (`show3dModels`): When enabled, emits `ModelPrimitive` entries with `file://` URLs built from `defaultModelPath + object.model_reference` for moving and stationary objects. Lichtblick caches the loaded glTF/GLB assets by URL.
 
 ## 3D model loading
 
@@ -45,6 +45,4 @@ When `show3dModels` is `true`, the converter resolves model paths as:
 defaultModelPath + object.model_reference
 ```
 
-For example, with the default path `/opt/models/vehicles/` and a moving object with `model_reference = "sedan.glb"`, the converter loads `/opt/models/vehicles/sedan.glb`.
-
-Models are cached in the `modelCache` (keyed by full path) and reused across frames until panel settings change.
+For example, with the default path `/opt/models/vehicles/` and a moving or stationary object with `model_reference = "sedan.glb"`, the converter emits `file:///opt/models/vehicles/sedan.glb` with each object's independent pose. Lichtblick's `ModelCache` loads and reuses the parsed mesh per URL across all entities that share the same reference.

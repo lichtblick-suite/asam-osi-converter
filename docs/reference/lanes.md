@@ -4,7 +4,7 @@ sidebar_position: 1
 
 # Lanes
 
-You can find more information about lanes and its metadata from ASAM OSI standards: [osi3::Lane Struct Reference](https://www.asam.net/static_downloads/ASAM_OSI_reference-documentation_v3.5.0/structosi3_1_1Lane.html)
+You can find more information about lanes and its metadata from ASAM OSI standards: [osi3::Lane Struct Reference](https://opensimulationinterface.github.io/osi-antora-generator/asamosi/latest/gen/structosi3_1_1Lane.html)
 
 With **Show Physical Lanes** enabled, the extension renders shading along the boundaries referenced by each lane.
 Left and right boundaries receive shading toward the lane interior.
@@ -56,7 +56,7 @@ They include a flat reference, slopes along X and Y, a combined slope, a crest, 
 
 ## Lane boundaries
 
-You can find more information about lane boundaries and its metadata from ASAM OSI standards: [osi3::LaneBoundary Struct Reference](https://www.asam.net/static_downloads/ASAM_OSI_reference-documentation_v3.5.0/structosi3_1_1LaneBoundary.html)
+You can find more information about lane boundaries and its metadata from ASAM OSI standards: [osi3::LaneBoundary Struct Reference](https://opensimulationinterface.github.io/osi-antora-generator/asamosi/latest/gen/structosi3_1_1LaneBoundary.html)
 
 ### Colors
 

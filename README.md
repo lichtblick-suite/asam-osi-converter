@@ -27,7 +27,7 @@ To install extension dependencies, run `yarn` from the root of the extension pac
 yarn install
 ```
 
-To build and install the extension into your local Foxglove Studio desktop app, run:
+To build and install the extension into your local Lichtblick desktop app, run:
 
 ```sh
 yarn run local-install
@@ -111,26 +111,13 @@ Since this project relies on older but stable build tooling, prefer minor/patch 
 
 ## **3. Release Process**
 
-The release workflow is triggered in one of two ways:
+The release workflow (`.github/workflows/release.yaml`) is triggered manually via **workflow_dispatch**:
 
-1. **Push a signed tag:**
+1. Ensure all changes for the release are committed and pushed to `main`.
+2. Bump `"version"` in `package.json`, commit, and push to `main`.
+3. Go to **Actions → release → Run workflow**, select branch **`main`**, and enter the version from `package.json` (e.g. `1.1.0`) to confirm.
 
-   ```bash
-   git tag -s -a v<version> -m "Release v<version>"
-   git push origin v<version>
-   ```
-
-2. **Manual trigger:** Go to **Actions → release → Run workflow** and type the version from `package.json` (e.g. `0.2.0`) to confirm.
-
-Both paths read the version from `package.json` as the single source of truth. The tag-push path validates that the pushed tag matches `package.json`. The manual path validates the tag does not already exist and creates it automatically.
-
-The workflow generates a changelog, builds the `.foxe` extension, runs a ScanCode license scan, and creates a GitHub Release with all artifacts.
-
-### Steps
-
-1. Ensure all changes for the release are committed and pushed to the main branch.
-2. Bump the version in `package.json`, commit and push.
-3. Either push a signed tag or use the manual trigger in GitHub Actions.
+The workflow validates that the confirmation input matches `package.json` and that tag `v<version>` does not already exist, creates and pushes the annotated tag, generates and commits `CHANGELOG.md` via `git-cliff`, packages the `.foxe` extension, runs a ScanCode license scan, and publishes the GitHub Release with all artifacts.
 
 ---
 
@@ -138,6 +125,6 @@ The workflow generates a changelog, builds the `.foxe` extension, runs a ScanCod
 
 - **Commit Rejected**: Ensure your commit message follows the Conventional Commits format.
 - **Empty Changelog**: Verify that commit messages are properly formatted.
-- **Tag Not Found**: Push the tag using `git push origin v<version>`.
+- **Version Mismatch / Tag Already Exists**: Verify `package.json` was bumped and the workflow confirmation input matches it.
 
 For further assistance, contact the repository codeowners.
