@@ -1,6 +1,44 @@
 # Changelog
 
 All notable changes to this project will be documented in this file.
+## [1.1.0](https://github.com/lichtblick-suite/asam-osi-converter/tree/v1.1.0) — 2026-12-22
+
+### 🐛 Bug Fixes
+
+- Isolate multi-topic state, harden lanes, fix quaternion (#226)
+- Fix supplementary sign lookup and texture race (#225)
+- Fix shared pose mutation and stationary 3D models (#224)
+- Restore timestamp validation and guard partial OSI defaults (#222)
+- Add @docusaurus/faster and validate docs build on PRs (#221)
+
+### 📚 Documentation
+
+- Sync documentation with v1.1.0 codebase and Lichtblick behavior (#227)
+- Update CHANGELOG for v1.0.1 [skip ci]
+
+### 📦 Dependencies
+
+- Bump handlebars (#215)
+- Bump the npm_and_yarn group across 1 directory with 3 updates (#209)
+- Bump fast-uri in the npm_and_yarn group across 1 directory (#208)
+- Bump ws in the npm_and_yarn group across 1 directory (#207)
+- Bump fast-uri in the npm_and_yarn group across 1 directory (#206)
+
+### 🔧 Miscellaneous
+
+- Bump version to 1.1.0 (#228)
+- Resolve critical and high transitive vulnerabilities (#223)
+- Upgrade jest to v30 (#218)
+
+### 🚀 Features
+
+- Add ego vehicle frame transforms (#219)
+- Render free lane boundaries and fix lane docs (#217)
+- Visualize zebra crossings (#213)
+
+### 🧪 Tests
+
+- Define minimal OSI set and add regression tests (#220)
 ## [1.0.1](https://github.com/lichtblick-suite/asam-osi-converter/tree/v1.0.1) — 2026-07-06
 
 ### 🏗️ Build
